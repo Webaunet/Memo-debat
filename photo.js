@@ -138,7 +138,23 @@ function colGeom(C){
         else m.ws=m.ws.concat(l.ws);
       }
       fitBox(m);fixBase(m,1);return m;
-    });}
+    });
+    // 2e passe (photo en perspective : chaque ligne a sa propre pente) : deux morceaux côte à côte, dans le prolongement l'un de l'autre
+    for(let ch=true;ch;){ch=false;
+      for(let i=0;i<C.lines.length&&!ch;i++)for(let j=0;j<C.lines.length&&!ch;j++){
+        if(i===j)continue;const a=C.lines[i],b=C.lines[j];if(a.x0>b.x0||!a.bl||!b.bl)continue;
+        const gap=b.x0-a.x1;if(gap<-0.3*hm0||gap>2.5*hm0)continue;
+        const xm=(a.x1+b.x0)/2;if(Math.abs(baseY(a,xm)-baseY(b,xm))>0.35*hm0)continue;
+        if(C.lines.some(o=>o!==a&&o!==b&&o.x0<xm&&o.x1>xm&&Math.abs(baseY(o,xm)-baseY(a,xm))<0.35*hm0))continue;
+        a.ws=a.ws.concat(b.ws).sort((p,q)=>p.x0-q.x0);fitBox(a);fixBase(a,1);C.lines.splice(j,1);ch=true}}
+  }
+  // mots séparés du reste de la ligne par un grand vide (autre page de l'autre côté de la reliure, note de marge) : écartés
+  {const hm1=med(C.lines.map(l=>l.y1-l.y0))||10;
+    for(const l of C.lines){if(l.ws.length<2)continue;const w=[...l.ws].sort((a,b)=>a.x0-b.x0),seg=[[w[0]]];
+      for(let i=1;i<w.length;i++){if(w[i].x0-w[i-1].x1>2.2*hm1)seg.push([]);seg[seg.length-1].push(w[i])}
+      if(seg.length>1){const let_=g=>g.reduce((a,x)=>a+(x.t.match(/\p{L}/gu)||[]).length,0);seg.sort((a,b)=>let_(b)-let_(a));l.ws=seg[0];fitBox(l);fixBase(l,1)}}}
+  // lignes qui commencent loin à droite (ou finissent loin à gauche) de la colonne : texte de la page voisine
+  {const m0=med(C.lines.map(l=>l.x0)),m1=med(C.lines.map(l=>l.x1)),wd=m1-m0;if(wd>0&&C.lines.length>=4)C.lines=C.lines.filter(l=>l.x0<m0+0.6*wd&&l.x0>m0-0.3*wd||l.x1-l.x0>0.5*wd)}
   const L=C.lines;
   const sl=L.filter(l=>l.ws.length>=4&&l.bl).map(slopeOf);C.b=-(sl.length?med(sl):0);
   for(const l of L)l.yc=baseY(l,(l.x0+l.x1)/2);
@@ -151,9 +167,29 @@ function colGeom(C){
   const e1=l=>{for(let i=l.ws.length-1;i>=0;i--)if(wordy(l.ws[i]))return l.ws[i].x1;return l.x1};
   const e0=l=>{for(const w of l.ws)if(wordy(w))return w.x0;return l.x0};
   C.R=edgeVal(L.map(l=>e1(l)-C.b*baseY(l,e1(l))),-1,C.lh);
-  C.Lf=edgeVal(L.map(l=>e0(l)-C.b*baseY(l,e0(l))),1,C.lh);
+  C.Lf=edgeVal(L.map(l=>e0(l)-C.b*baseY(l,e0(l))),1,C.lh);C.bR=C.bL=C.b;
+  // photo prise de biais : le bord de la colonne n'est pas perpendiculaire aux lignes → chaque bord est ajusté sur les fins de lignes
+  const fit=(pts,dir)=>{
+    if(pts.length<4)return null;let best=null;const tol=0.35*C.lh,need=3,maxOut=Math.max(1,Math.floor(0.08*pts.length));
+    for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){const[ya,xa]=pts[i],[yb,xb]=pts[j];if(Math.abs(yb-ya)<2*C.lh)continue;
+      const sl=(xb-xa)/(yb-ya);if(Math.abs(sl-C.b)>0.12)continue;const c=xa-sl*ya,inl=pts.filter(([y,x])=>Math.abs(x-(c+sl*y))<tol);
+      // bord extérieur : presque aucune ligne ne dépasse (alinéas et fins de paragraphe restent à l'intérieur)
+      const out=pts.filter(([y,x])=>dir*(x-(c+sl*y))>0.4*C.lh).length;if(out>maxOut)continue;
+      if(inl.length>=need&&(!best||inl.length>best.n||(inl.length===best.n&&dir*c>dir*best.c)))best={n:inl.length,c,sl,inl,out}}
+    if(!best)return null;
+    const ys=best.inl.map(p=>p[0]),xs=best.inl.map(p=>p[1]),my=ys.reduce((a,b)=>a+b)/ys.length,mx=xs.reduce((a,b)=>a+b)/xs.length;
+    let sxy=0,syy=0;ys.forEach((y,k)=>{sxy+=(y-my)*(xs[k]-mx);syy+=(y-my)**2});const sl=syy?sxy/syy:best.sl;
+    return Math.abs(sl-C.b)<=0.12?{b:sl,c:mx-sl*my}:{b:best.sl,c:best.c};
+  };
+  const fR=fit(L.map(l=>[baseY(l,e1(l)),e1(l)]),1),fL=fit(L.map(l=>[baseY(l,e0(l)),e0(l)]),-1);
+  if(fR){C.bR=fR.b;C.R=fR.c}if(fL){C.bL=fL.b;C.Lf=fL.c}
   // ce qui dépasse nettement des bords (traits, notes de marge) n'est pas du texte du livre
-  for(const l of L){const r=C.R+C.b*l.yc+0.3*C.lh,f=C.Lf+C.b*l.yc-0.3*C.lh;l.ws=l.ws.filter(w=>w.x0<=r&&w.x1>=f);if(l.ws.length)fitBox(l)}
+  for(const l of L){const r=C.R+C.bR*l.yc+0.3*C.lh,f=C.Lf+C.bL*l.yc-0.3*C.lh;l.ws=l.ws.filter(w=>w.x0<=r&&w.x1>=f);
+    // mot qui commence (ou finit) au-delà du bord par un signe vertical : c'est le trait de marge collé à la lettre
+    const a=l.ws[0],z=l.ws[l.ws.length-1],cw=w=>(w.x1-w.x0)/Math.max(1,[...w.t].length);
+    if(a&&a.x0<f&&/^[|¦!lI1ÎÏ\[\](){}\/\\]./.test(a.t)&&/[A-Za-zÀ-ÿ]{2,}/.test(a.t.slice(1))){const k=cw(a);a.t=a.t.slice(1);a.x0+=k;a.mg=1}
+    if(z&&z.x1>r&&/.[|¦!lI1\[\](){}\/\\]$/.test(z.t)&&/[A-Za-zÀ-ÿ]{2,}/.test(z.t.slice(0,-1))){const k=cw(z);z.t=z.t.slice(0,-1);z.x1-=k;z.mg=1}
+    if(l.ws.length)fitBox(l)}
   C.lines=L.filter(l=>l.ws.length);
   C.top=Math.min(...C.lines.map(l=>l.y0));C.bot=Math.max(...C.lines.map(l=>l.y1));C.marks=[];
   return C;
@@ -176,7 +212,7 @@ function findCols(lines){
 }
 // traits verticaux (crayon, stylo, crochets) dans la marge droite (side=1) ou gauche (side=-1)
 function marginMarks(n,px,W,H,C,side){
-  const lh=C.lh,E=side>0?C.R:C.Lf,ex=y=>E+C.b*y;
+  const lh=C.lh,E=side>0?C.R:C.Lf,EB=side>0?C.bR:C.bL,ex=y=>E+EB*y;
   const yA=Math.max(0,Math.round(C.top-0.5*lh)),yB=Math.min(H-1,Math.round(C.bot+0.5*lh));
   const dMin=Math.max(2,Math.round(0.2*lh)),dMax=Math.round(1.9*lh),bw=dMax-dMin+1,bh=yB-yA+1;
   if(bh<2)return[];
@@ -189,46 +225,55 @@ function marginMarks(n,px,W,H,C,side){
     const y0=yA+c.y0,y1=yA+c.y1,x=ex((y0+y1)/2)+side*(dMin+(c.x0+c.x1)/2);
     if(h<0.25*lh||c.n/h>0.3*lh||w>0.5*h+0.3*lh)continue;
     if(s/c.n>0.82||mn>0.74)continue;
-    if(C.lines.some(L=>L.ws.some(wd=>wd.y1>y0&&wd.y0<y1&&x>=wd.x0-2&&x<=wd.x1+2)))continue;
+    if(C.lines.some(L=>L.ws.some(wd=>!wd.mg&&wd.y1>y0&&wd.y0<y1&&x>=wd.x0-2&&x<=wd.x1+2)))continue;
     const pts=[];for(const p of c.p){fp[p]=1;const r=(p/bw)|0,yy=yA+r,xx=Math.round(ex(yy)+side*(dMin+p-r*bw));if(xx>=0&&xx<W)pts.push(yy*W+xx)}
-    fr.push({y0,y1,k:(c.x0+c.x1)/2,x,pts,sg:[[y0,y1]]});
+    fr.push({y0,y1,k:(c.x0+c.x1)/2,k0:c.x0,k1:c.x1,x,pts,sg:[[y0,y1]]});
   }
   const gly=[];for(const c of cc(mk,bw,bh,1,1)){const h=c.y1-c.y0+1,w=c.x1-c.x0+1;if(h<0.25*lh||h>1.3*lh||w>1.5*h||c.p.some(p=>fp[p]))continue;let s=0;for(const p of c.p)s+=nv[p];if(s/c.n<0.75)gly.push((c.y0+c.y1)/2)}
   fr.sort((a,b)=>a.y0-b.y0);
   const ch=[];
   for(const f of fr){const c=ch.find(c=>f.y0-c.y1<=0.6*lh&&Math.abs(f.k-c.k)<=0.35*lh);
-    if(c){c.y1=Math.max(c.y1,f.y1);c.k=(c.k+f.k)/2;c.x=(c.x+f.x)/2;c.pts=c.pts.concat(f.pts);c.sg=c.sg.concat(f.sg)}else ch.push({...f})}
+    if(c){c.y1=Math.max(c.y1,f.y1);c.k=(c.k+f.k)/2;c.k0=Math.min(c.k0,f.k0);c.k1=Math.max(c.k1,f.k1);c.x=(c.x+f.x)/2;c.pts=c.pts.concat(f.pts);c.sg=c.sg.concat(f.sg)}else ch.push({...f})}
   // un vrai trait est isolé : autour, du papier (sinon c'est le texte de la page voisine ou l'ombre de la reliure)
   const sat=i=>{const r=px[i*4],g=px[i*4+1],b=px[i*4+2];return(Math.max(r,g,b)-Math.min(r,g,b))/255};
   const pv=[];for(let r=0;r<bh;r+=4)for(let k=0;k<bw;k+=4)if(nv[r*bw+k]>0.92){const y=yA+r,x=Math.round(ex(y)+side*(dMin+k));if(x>=0&&x<W)pv.push(sat(y*W+x))}
   const ps=pv.length?med(pv):0.1;
+  const DBG=self.__mdbg,rj=(c,r)=>{if(DBG)DBG.push([side,Math.round(c.y0),Math.round(c.y1),Math.round(c.x),r]);return false};
+  if(DBG)fr.forEach(f=>DBG.push([side,"frag",f.y0,f.y1,Math.round(f.x)]));
   return ch.filter(c=>{
-    if(c.y1-c.y0<lh)return false;
+    if(c.y1-c.y0<lh)return rj(c,"court");
     // un trait est continu ; des bouts de lettres empilés (bord de la page voisine) laissent des trous à chaque interligne
     let cov=0,end=-1;for(const[a,b]of c.sg.sort((p,q)=>p[0]-q[0])){const s0=Math.max(a,end+1);if(b>=s0)cov+=b-s0+1;end=Math.max(end,b)}
     const lng=Math.max(...c.sg.map(([a,b])=>b-a+1));
-    if(cov<0.8*(c.y1-c.y0+1)||lng<0.5*(c.y1-c.y0+1)||lng<0.9*lh)return false;
-    if(gly.filter(r=>r>=c.y0-yA-lh&&r<=c.y1-yA+lh).length>1.2*(c.y1-c.y0+2*lh)/lh)return false; // entouré de lettres
+    if(cov<0.8*(c.y1-c.y0+1)||lng<0.5*(c.y1-c.y0+1)||lng<0.9*lh)return rj(c,"discontinu cov="+cov+" lng="+lng);
+    if(gly.filter(r=>r>=c.y0-yA-lh&&r<=c.y1-yA+lh).length>1.2*(c.y1-c.y0+2*lh)/lh)return rj(c,"lettres"); // entouré de lettres
     // entre le texte et le trait : rien que du papier (sinon le « trait » est au-delà de la reliure, sur l'autre page)
     let blk=0,tot=0;const kc=Math.round(c.k-0.15*lh);
     for(let r=c.y0-yA;r<=c.y1-yA;r+=2){tot++;for(let k=0;k<kc;k++){const p=r*bw+k;if(mk[p]&&!fp[p]){blk++;break}}}
-    if(blk>0.2*tot)return false;
-    let ss=0;for(const i of c.pts)ss+=sat(i);if(ss/c.pts.length>ps+0.08)return false;
+    if(blk>0.2*tot)return rj(c,"pas de papier entre texte et trait");
+    let ss=0;for(const i of c.pts)ss+=sat(i);if(ss/c.pts.length>ps+0.08)return rj(c,"couleur");
     const r0=c.y0-yA,r1=c.y1-yA,k0=Math.max(0,Math.round(c.k-0.7*lh)),k1=Math.min(bw-1,Math.round(c.k+0.7*lh));let o=0;
     for(let r=r0;r<=r1;r++)for(let k=k0;k<=k1;k++){const p=r*bw+k;if(mk[p]&&!fp[p])o++}
-    if(o>0.05*(r1-r0+1)*(k1-k0+1))return false;
+    if(o>0.05*(r1-r0+1)*(k1-k0+1))return rj(c,"encombré");
+    // au-delà du trait, du texte (page voisine, de l'autre côté de la reliure) : c'est un bord de page, pas une annotation
+    {let rows=0,hit=0;const a0=Math.round(c.k1+0.3*lh),a1=Math.round(c.k1+1.2*lh);
+      const tw=ch.filter(o=>o!==c&&o.y1>c.y0&&o.y0<c.y1).map(o=>[o.k0-3,o.k1+3]);
+      for(let y=c.y0;y<=c.y1;y+=3){rows++;let d=0;for(let k=a0;k<=a1;k++){if(tw.some(([u,v])=>k>=u&&k<=v))continue;const x=Math.round(ex(y)+side*(dMin+k));if(x<0||x>=W)break;const v=n[y*W+x];if(v<0.8&&v<n.lm[y*W+x]-0.08)d++}if(d>=3)hit++}
+      if(rows&&hit>0.45*rows)return rj(c,"texte au-delà");}
     // du papier clair des deux côtés (sinon c'est un bord de page ou la reliure, pas un trait)
     const gl=[],gr=[],off=Math.max(4,Math.round(0.3*lh)),nn=(x,y)=>{x=Math.round(x);return x<0||x>=W?-1:n[y*W+x]};
-    for(let y=c.y0;y<=c.y1;y+=3){const xc=ex(y)+side*(dMin+c.k),a=nn(xc-off,y),b=nn(xc+off,y);if(a>=0&&b>=0){gl.push(a);gr.push(b)}}
+    // mesuré de part et d'autre de TOUT le trait (double trait serré : on ne mesure pas entre les deux traits) ; côté texte, à mi-chemin s'il est proche
+    const ki=Math.max(c.k0-off,c.k0/2),ko=c.k1+off;
+    for(let y=c.y0;y<=c.y1;y+=3){const e=ex(y),a=nn(e+side*(dMin+ki),y),b=nn(e+side*(dMin+ko),y);if(a>=0&&b>=0){gl.push(a);gr.push(b)}}
     const ml=med(gl),mr=med(gr);
-    return gl.length&&Math.abs(ml-mr)<=0.1&&Math.min(ml,mr)>=0.85;
+    return gl.length&&Math.abs(ml-mr)<=0.1&&Math.min(ml,mr)>=0.85||rj(c,"bords "+ml.toFixed(2)+"/"+mr.toFixed(2));
   });
 }
 function applyMargin(C,marks,side){
   const gr=[];for(const m of [...marks].sort((a,b)=>a.y0-b.y0)){const g=gr.find(g=>m.y0<=g.y1&&m.y1>=g.y0);if(g){g.y1=Math.max(g.y1,m.y1);m.g=g}else{const h={y0:m.y0,y1:m.y1};gr.push(h);m.g=h}}
   for(const m of marks)for(const L of C.lines){
-    const yb=baseY(L,m.x);
-    if(m.y0<=yb-0.3*C.lh&&m.y1>=yb-0.15*C.lh){m.used=1;for(const w of L.ws){w.m=1;if(!w.g)w.g=m.g}}
+    const xx=Math.min(Math.max(m.x,L.x0),L.x1),yb=baseY(L,xx)-C.b*(m.x-xx); // ligne courte : on prolonge avec la pente de la page
+    if(m.y0<=yb-0.3*C.lh&&m.y1>=yb-0.15*C.lh){m.used=1;const part=m.y1<yb+0.2*C.lh||m.y0>yb-0.75*C.lh;for(const w of L.ws){if(!w.m||!part)w.mp=part&&!(w.m&&!w.mp);w.m=1;if(!w.g)w.g=m.g}}
   }
 }
 // soulignements sous la ligne de base
@@ -270,7 +315,7 @@ function underMarks(n,W,H,C){
 // surligneur : mots sur fond nettement plus coloré que le papier
 function hiMarks(px,n,W,C){
   const v=[];
-  for(let y=Math.round(C.top);y<C.bot;y+=6){const a=Math.max(0,Math.round(C.Lf+C.b*y)),b=Math.min(W-1,Math.round(C.R+C.b*y));
+  for(let y=Math.round(C.top);y<C.bot;y+=6){const a=Math.max(0,Math.round(C.Lf+C.bL*y)),b=Math.min(W-1,Math.round(C.R+C.bR*y));
     for(let x=a;x<b;x+=6){const i=y*W+x;if(n[i]<0.92)continue;const r=px[i*4],g=px[i*4+1],bl=px[i*4+2],mx=Math.max(r,g,bl);if(mx)v.push((mx-Math.min(r,g,bl))/mx)}}
   const ps=v.length?med(v):0.1;
   for(const L of C.lines)for(const w of L.ws){let k=0,t=0;
@@ -285,7 +330,7 @@ function buildPassages(cols){
     for(const l of C.lines){
       let brk=!cur;
       if(!brk){
-        const pe=ENDS.test(prev.ws[prev.ws.length-1].t),short=prev.x1<C.R+C.b*baseY(prev,prev.x1)-1.2*lh,ind=l.x0-(C.Lf+C.b*l.yc);
+        const pe=ENDS.test(prev.ws[prev.ws.length-1].t),short=prev.x1<C.R+C.bR*baseY(prev,prev.x1)-1.2*lh,ind=l.x0-(C.Lf+C.bL*l.yc);
         brk=l.yc-prev.yc>1.6*lh||short||(pe&&(ind>0.8*lh||l.par!==prev.par));
       }
       if(brk){cur=[];paras.push(cur)}
@@ -302,7 +347,8 @@ function buildPassages(cols){
         const nx=ws[i+1];
         if(nx&&!(ENDS.test(ws[i].w.t)&&!ABBR.test(ws[i].w.t)&&/^[«"“(\[—–A-ZÀ-ÖØ-Þ0-9]/.test(nx.w.t)))continue;
         const seg=ws.slice(st,i+1),t=text.slice(seg[0].s,seg[seg.length-1].e);st=i+1;
-        if(!seg.some(r=>r.w.m)){pass=null;continue}
+        // une phrase qui ne touche le trait que par une ligne à peine couverte (fin du trait en crochet) n'est pas retenue
+        if(!seg.some(r=>r.w.m&&!r.w.mp)){pass=null;continue}
         const gs=new Set(seg.filter(r=>r.w.m).map(r=>r.w.g));
         if(pass&&pass.p!==p&&![...gs].some(g=>pass.g.has(g)))pass=null; // autre paragraphe, autre marque : nouveau passage
         if(!pass){pass={parts:[],lines:new Set(),p:null,ws:[]};out.push(pass)}
@@ -328,7 +374,7 @@ function pageNum(cols){
     if((p&&w.x0-p.x1<g)||(q&&q.x0-w.x1<g))continue; // un numéro de page est isolé (sinon c'est un chiffre du texte)
     const xc=(w.x0+w.x1)/2,yc=(w.y0+w.y1)/2;
     for(const C of cols){
-      const l=C.Lf+C.b*yc,r=C.R+C.b*yc,lh=C.lh;
+      const l=C.Lf+C.bL*yc,r=C.R+C.bR*yc,lh=C.lh;
       if(xc<l-lh||xc>r+lh)continue;
       if(yc<C.lines[0].yc-0.3*lh&&yc>C.top-4*lh&&(Math.abs(xc-l)<2*lh||Math.abs(xc-r)<2*lh))return w.t;
       if(yc>C.bot-1.5*lh&&yc<C.bot+4*lh)bas=w.t;
@@ -362,7 +408,7 @@ function crowded(C,raw,side){
     const ws=L.ws.filter(w=>/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/.test(w.t));if(ws.length<2)return false;
     const x0=Math.min(...ws.map(w=>w.x0)),x1=Math.max(...ws.map(w=>w.x1)),yc=(L.y0+L.y1)/2;
     if(yc<C.top||yc>C.bot)return false;
-    const e=(side>0?C.R:C.Lf)+C.b*yc;
+    const e=side>0?C.R+C.bR*yc:C.Lf+C.bL*yc;
     return side>0?x0>=e-0.3*lh&&x0<=e+3*lh&&x1>e+lh:x1<=e+0.3*lh&&x1>=e-3*lh&&x0<e-lh;
   });
 }
@@ -379,13 +425,14 @@ async function analyze(px,W,H,wk,say){
   for(const C of cols.slice(0,2)){
     say("Lecture fine de la page…");
     const lh=C.lh,er=new Uint8Array(W*H);
-    for(const side of[1,-1])if(!crowded(C,raw,side))for(const m of marginMarks(n,px,W,H,C,side))for(const p of m.pts){const y=(p/W)|0,x=p-y*W;
-      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&yy<H&&xx>=0&&xx<W)er[yy*W+xx]=1}}
-    const yT=Math.max(0,Math.floor(C.top-1.5*lh)),yB=Math.min(H,Math.ceil(C.bot+1.5*lh)),xl=y=>C.Lf+C.b*y-0.5*lh,xr=y=>C.R+C.b*y+0.5*lh;
+    for(const side of[1,-1])if(!crowded(C,raw,side))for(const m of marginMarks(n,px,W,H,C,side)){if(self.__mdbg)self.__mdbg.push(["ERASE",side,m.y0,m.y1,Math.round(m.x)]);for(const p of m.pts){const y=(p/W)|0,x=p-y*W;
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&yy<H&&xx>=0&&xx<W)er[yy*W+xx]=1}}}
+    const yT=Math.max(0,Math.floor(C.top-1.5*lh)),yB=Math.min(H,Math.ceil(C.bot+1.5*lh)),xl=y=>C.Lf+C.bL*y-0.5*lh,xr=y=>C.R+C.bR*y+0.5*lh;
     const x0=Math.max(0,Math.floor(Math.min(xl(yT),xl(yB)))),x1=Math.min(W,Math.ceil(Math.max(xr(yT),xr(yB))));
     if(x1-x0<10||yB-yT<10){out.push(C);continue}
     const cv=grayCanvas(n,W,H,x0,yT,x1-x0,yB-yT,(X,Y)=>!er[Y*W+X]&&X>=xl(Y)&&X<=xr(Y));
-    const C2=findCols(moveLines(await ocrRun(wk,cv,4),1,x0,yT));
+    const fl=moveLines(await ocrRun(wk,cv,4),1,x0,yT);if(self.__mdbg)self.__fine=fl.map(l=>Math.round((l.y0+l.y1)/2)+" "+Math.round(l.x0)+"-"+Math.round(l.x1)+" "+l.ws.map(w=>w.t+"/"+Math.round(w.c)).join(" "));
+    const C2=findCols(fl);
     out.push(...(C2.length?C2:[C]));
   }
   for(const C of out){
@@ -396,17 +443,97 @@ async function analyze(px,W,H,wk,say){
   out.raw=raw;
   return out;
 }
+// pente médiane des lignes de la colonne principale (dy/dx)
+// page bombée (près de la reliure) : on suit chaque ligne de texte d'une bande verticale à l'autre, puis on aplatit l'image
+function dewarp(px,n,W,H,C){
+  const lh=C.lh;if(!(lh>6))return null;
+  const xa=Math.max(0,Math.round(Math.min(C.Lf+C.bL*C.top,C.Lf+C.bL*C.bot))),xb=Math.min(W-1,Math.round(Math.max(C.R+C.bR*C.top,C.R+C.bR*C.bot)+0.5*lh));
+  const ya=Math.max(0,Math.round(C.top-1.5*lh)),yb=Math.min(H-1,Math.round(C.bot+1.5*lh));
+  const S=Math.max(6,Math.min(16,Math.round((xb-xa)/(1.6*lh)))),sw=(xb-xa)/S;if(sw<8)return null;
+  const sm=Math.max(1,Math.round(0.12*lh)),peaks=[],xs=[];
+  for(let s=0;s<S;s++){
+    const x0=Math.round(xa+s*sw),x1=Math.round(xa+(s+1)*sw);xs.push((x0+x1)/2);
+    const pr=new Float32Array(yb-ya+1);
+    for(let y=ya;y<=yb;y++){let v=0;for(let x=x0;x<x1;x++){const q=n[y*W+x];if(q<0.72)v+=0.72-q}pr[y-ya]=v}
+    const sp=new Float32Array(pr.length);for(let i=0;i<pr.length;i++){let t=0,c=0;for(let k=-sm;k<=sm;k++){const j=i+k;if(j>=0&&j<pr.length){t+=pr[j];c++}}sp[i]=t/c}
+    const mx=Math.max(...sp),pk=[];
+    for(let i=1;i<sp.length-1;i++)if(sp[i]>=sp[i-1]&&sp[i]>sp[i+1]&&sp[i]>0.25*mx){const y=ya+i;if(pk.length&&y-pk[pk.length-1].y<0.55*lh){if(sp[i]>pk[pk.length-1].v)pk[pk.length-1]={y,v:sp[i]}}else pk.push({y,v:sp[i]})}
+    peaks.push(pk.map(p=>p.y));
+  }
+  // bande de départ : la plus régulière (interlignes constants = partie plate de la page)
+  const reg=peaks.map(pk=>{if(pk.length<4)return 1e9;const d=pk.slice(1).map((y,i)=>y-pk[i]),m=med(d);return d.reduce((a,x)=>a+Math.abs(x-m),0)/d.length/Math.max(m,1)});
+  let s0=0;for(let s=1;s<S;s++)if(reg[s]<reg[s0])s0=s;
+  if(reg[s0]>0.25)return null;
+  const T=peaks[s0].map(y=>{const t=new Array(S).fill(null);t[s0]=y;t.found=[];t.found[s0]=1;return t});
+  for(const dir of[1,-1])for(let s=s0+dir;s>=0&&s<S;s+=dir){
+    const used=new Set();
+    for(const t of T){const a=t[s-dir],b=t[s-2*dir];if(a==null)continue;const pred=a+(b!=null?a-b:0);
+      let best=null,bd=0.4*lh;for(const y of peaks[s]){if(used.has(y))continue;const d=Math.abs(y-pred);if(d<bd){bd=d;best=y}}
+      if(best!=null){t[s]=best;used.add(best);(t.found=t.found||[])[s]=1}else t[s]=pred}
+  }
+  // chaque ligne : points vraiment trouvés, lissés (médiane de 3), reliés par des segments ; au-delà, on prolonge à plat
+  let curv=0,ok=0;
+  for(const t of T){const idx=[];for(let s=0;s<S;s++)if(t.found[s])idx.push(s);if(idx.length<3)continue;ok++;
+    const v=idx.map(s=>t[s]),sv=v.map((y,i)=>i&&i<v.length-1?[v[i-1],y,v[i+1]].sort((a,b)=>a-b)[1]:y);
+    for(let s=0;s<S;s++){if(s<=idx[0]){t[s]=sv[0];continue}if(s>=idx[idx.length-1]){t[s]=sv[sv.length-1];continue}
+      let k=0;while(idx[k+1]<s)k++;const f=(s-idx[k])/(idx[k+1]-idx[k]);t[s]=sv[k]*(1-f)+sv[k+1]*f}
+    const a0=idx[0],a1=idx[idx.length-1];for(const s of idx){const lin=t[a0]+(t[a1]-t[a0])*(s-a0)/Math.max(1,a1-a0);curv=Math.max(curv,Math.abs(t[s]-lin))}}
+  // vraie courbure (la pente seule est déjà corrigée par le redressement) : sinon on ne touche à rien
+  if(ok<3||curv<0.3*lh)return null;
+  const ref=T.map(t=>t[s0]);
+  const srcY=(s,y)=>{ // ligne de référence y → y source dans la bande s
+    let j=0;while(j<T.length-2&&ref[j+1]<y)j++;
+    const r0=ref[j],r1=ref[j+1],a=T[j][s],b=T[j+1][s];
+    if(y<r0)return y+(a-r0);if(y>ref[T.length-1])return y+(T[T.length-1][s]-ref[T.length-1]);
+    return a+(y-r0)*(b-a)/Math.max(1,r1-r0);
+  };
+  const out=new Uint8ClampedArray(W*H*4),col=new Float32Array(S);
+  for(let y=0;y<H;y++){
+    for(let s=0;s<S;s++)col[s]=srcY(s,y)-y;
+    for(let x=0;x<W;x++){
+      let d;if(x<=xs[0])d=col[0];else if(x>=xs[S-1])d=col[S-1];else{const f=(x-xs[0])/sw,i=Math.min(S-2,Math.floor(f)),t=f-i;d=col[i]*(1-t)+col[i+1]*t}
+      const yy=y+d,y0=Math.floor(yy),t=yy-y0,o=(y*W+x)*4;
+      if(y0<0||y0>=H-1){out[o]=out[o+1]=out[o+2]=128;out[o+3]=255;continue}
+      const i0=(y0*W+x)*4,i1=i0+W*4;for(let c=0;c<3;c++)out[o+c]=px[i0+c]*(1-t)+px[i1+c]*t;out[o+3]=255;
+    }
+  }
+  out.curv=curv/lh;return out;
+}
+// qualité d'une lecture : mots sûrs dans les colonnes
+const colsQ=cols=>cols.reduce((a,C)=>a+C.lines.reduce((b,l)=>{const g=l.ws.filter(w=>w.c>=75&&/[A-Za-zÀ-ÿ]{2,}/.test(w.t)).length,bad=l.ws.filter(w=>w.c<60).length;return b+(l.ws.some(w=>w.m)?3*(g-2*bad):0)+0.2*g},0),0);
+function skewOf(cols){const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];if(!C||C.lines.length<4)return 0;return -C.b}
+function edgeColor(px,W,H){const v=[];for(let x=0;x<W;x+=8){for(const y of[2,H-3]){const i=(y*W+x)*4;v.push(px[i]+px[i+1]+px[i+2])}}v.sort((a,b)=>a-b);const m=Math.round(v[v.length>>1]/3);return`rgb(${m},${m},${m})`}
+async function readPhoto(file,say){
+    const bmp=await createImageBitmap(file);
+    const sc=Math.min(1,2200/Math.max(bmp.width,bmp.height)),W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
+    let cv=document.createElement("canvas");cv.width=W;cv.height=H;
+    const cx=cv.getContext("2d",{willReadFrequently:true});cx.drawImage(bmp,0,0,W,H);if(bmp.close)bmp.close();
+    let px=cx.getImageData(0,0,W,H).data;const wk=await getOcr();
+    let cols=await analyze(px,W,H,wk,say);
+    // photo penchée : on redresse l'image d'après la pente des lignes, puis on relit (les traits et les lignes deviennent droits)
+    const sk=skewOf(cols);
+    if(Math.abs(sk)>0.012){
+      say("Redressement de la photo…");
+      const c2=document.createElement("canvas");c2.width=W;c2.height=H;const g=c2.getContext("2d",{willReadFrequently:true});
+      g.fillStyle=edgeColor(px,W,H);g.fillRect(0,0,W,H);g.translate(W/2,H/2);g.rotate(-Math.atan(sk));g.drawImage(cv,-W/2,-H/2);
+      const px2=g.getImageData(0,0,W,H).data,cols2=await analyze(px2,W,H,wk,say);
+      if(cols2.length&&colsQ(cols2)>colsQ(cols)){cv=c2;px=px2;cols=cols2}
+    }
+    // page bombée : on aplatit puis on relit ; gardé seulement si la lecture est meilleure
+    {const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];
+      if(C&&C.lines.length>=4){const dw=dewarp(px,normImg(px,W,H),W,H,C);
+        if(dw){say("Aplatissement de la page…");
+          const c3=document.createElement("canvas");c3.width=W;c3.height=H;const g3=c3.getContext("2d",{willReadFrequently:true});g3.putImageData(new ImageData(dw,W,H),0,0);
+          const cols3=await analyze(dw,W,H,wk,say);if(self.__mdbg){self.__mdbg.push(["DEWARP",colsQ(cols),colsQ(cols3),dw.curv.toFixed(2)]);self.__dw=c3.toDataURL("image/jpeg",0.8)}
+          const q0=colsQ(cols),q3=colsQ(cols3);const mk=cs=>cs.some(C=>C.marks.length);if(cols3.length&&(q3>q0||dw.curv>=0.5&&(mk(cols3)||!mk(cols)))){cv=c3;px=dw;cols=cols3}}}}
+    return{cv,W,H,cols};
+}
 async function scanPhoto(file,tid){
   if(scanBusy)return;scanBusy=true;
   const say=m=>{const st=$("#st");if(st)st.textContent=m};ocrSay=say;
   try{
     say("Analyse de la photo…");
-    const bmp=await createImageBitmap(file);
-    const sc=Math.min(1,2200/Math.max(bmp.width,bmp.height)),W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
-    const cv=document.createElement("canvas");cv.width=W;cv.height=H;
-    const cx=cv.getContext("2d",{willReadFrequently:true});cx.drawImage(bmp,0,0,W,H);if(bmp.close)bmp.close();
-    const px=cx.getImageData(0,0,W,H).data,wk=await getOcr();
-    const cols=await analyze(px,W,H,wk,say);
+    const{cv,W,H,cols}=await readPhoto(file,say);
     if(!cols.length)throw new Error("texte illisible. Reprends la photo plus nette, page à plat et bien éclairée.");
     say("");
     openReview({cv,W,H,cols,page:pageNum(cols)},tid);
