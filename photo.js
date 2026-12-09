@@ -156,7 +156,8 @@ function colGeom(C){
   // lignes qui commencent loin à droite (ou finissent loin à gauche) de la colonne : texte de la page voisine
   {const m0=med(C.lines.map(l=>l.x0)),m1=med(C.lines.map(l=>l.x1)),wd=m1-m0;if(wd>0&&C.lines.length>=4)C.lines=C.lines.filter(l=>l.x0<m0+0.6*wd&&l.x0>m0-0.3*wd||l.x1-l.x0>0.5*wd)}
   const L=C.lines;
-  const sl=L.filter(l=>l.ws.length>=4&&l.bl).map(slopeOf);C.b=-(sl.length?med(sl):0);
+  let sl=L.filter(l=>l.ws.length>=4&&l.bl).map(slopeOf);if(sl.length<3)sl=L.filter(l=>l.ws.length>=2&&l.bl).map(slopeOf); // lignes en morceaux (photo très penchée)
+  C.b=-(sl.length?med(sl):0);
   for(const l of L)l.yc=baseY(l,(l.x0+l.x1)/2);
   L.sort((a,b)=>a.yc-b.yc);
   const hm=med(L.map(l=>l.y1-l.y0)),d=[];
@@ -359,10 +360,15 @@ function buildPassages(cols){
   return out.map(p=>({text:p.parts.join(""),lines:p.lines,ws:p.ws}));
 }
 // passage douteux : trop de mots mal lus (confiance < 60) ou texte incohérent → décoché, à corriger ou à refaire
+const SHORT=new Set("a à y ô au ai as ça ce ci de du en es et eu il je la là le lu ma me mi mû né ni nu on or ou où pu qu sa se si ta te tu un va vu vs ah eh oh oui non les des une aux ses mes tes ces nos vos par sur pas".split(" "));
 function pasDoubt(p){
   const w=(p.ws||[]).filter(x=>(x.t.match(/\p{L}/gu)||[]).length>=3),r=[];
   if(w.length&&w.filter(x=>x.c<60).length/w.length>0.15)r.push("beaucoup de mots mal lus");
   if(typeof visSane==="function"&&!visSane(p.text))r.push("texte incohérent");
+  // un mot très mal lu, ou un mot court qui n'existe pas en français (« dy », « ti »), suffit à douter
+  const bad=(p.ws||[]).filter(x=>{const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t))return false;
+    if(x.c<40&&t.length>=2)return true;return t.length<=2&&!SHORT.has(t.replace(/^[ldjmnstcq]['’]/,""))});
+  if(bad.length&&!r.length)r.push("mot douteux : « "+bad.slice(0,3).map(x=>x.t).join(" », « ")+" »");
   return r;
 }
 // numéro de page : nombre isolé en haut près d'un bord (pas un numéro de chapitre centré), sinon en bas
@@ -479,6 +485,8 @@ function dewarp(px,n,W,H,C){
       let k=0;while(idx[k+1]<s)k++;const f=(s-idx[k])/(idx[k+1]-idx[k]);t[s]=sv[k]*(1-f)+sv[k+1]*f}
     const a0=idx[0],a1=idx[idx.length-1];for(const s of idx){const lin=t[a0]+(t[a1]-t[a0])*(s-a0)/Math.max(1,a1-a0);curv=Math.max(curv,Math.abs(t[s]-lin))}}
   // vraie courbure (la pente seule est déjà corrigée par le redressement) : sinon on ne touche à rien
+  // perspective : les lignes du haut et du bas n'ont pas la même pente (une rotation ne suffit pas)
+  {const df=T.filter(t=>t.found.filter(Boolean).length>=3).map(t=>t[S-1]-t[0]),m=med(df);for(const d of df)curv=Math.max(curv,Math.abs(d-m)/2)}
   if(ok<3||curv<0.3*lh)return null;
   const ref=T.map(t=>t[s0]);
   const srcY=(s,y)=>{ // ligne de référence y → y source dans la bande s
@@ -499,9 +507,6 @@ function dewarp(px,n,W,H,C){
   }
   out.curv=curv/lh;return out;
 }
-// qualité d'une lecture : mots sûrs dans les colonnes
-const colsQ=cols=>cols.reduce((a,C)=>a+C.lines.reduce((b,l)=>{const g=l.ws.filter(w=>w.c>=75&&/[A-Za-zÀ-ÿ]{2,}/.test(w.t)).length,bad=l.ws.filter(w=>w.c<60).length;return b+(l.ws.some(w=>w.m)?3*(g-2*bad):0)+0.2*g},0),0);
-function skewOf(cols){const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];if(!C||C.lines.length<4)return 0;return -C.b}
 function edgeColor(px,W,H){const v=[];for(let x=0;x<W;x+=8){for(const y of[2,H-3]){const i=(y*W+x)*4;v.push(px[i]+px[i+1]+px[i+2])}}v.sort((a,b)=>a-b);const m=Math.round(v[v.length>>1]/3);return`rgb(${m},${m},${m})`}
 async function readPhoto(file,say){
     const bmp=await createImageBitmap(file);
@@ -509,23 +514,28 @@ async function readPhoto(file,say){
     let cv=document.createElement("canvas");cv.width=W;cv.height=H;
     const cx=cv.getContext("2d",{willReadFrequently:true});cx.drawImage(bmp,0,0,W,H);if(bmp.close)bmp.close();
     let px=cx.getImageData(0,0,W,H).data;const wk=await getOcr();
-    let cols=await analyze(px,W,H,wk,say);
-    // photo penchée : on redresse l'image d'après la pente des lignes, puis on relit (les traits et les lignes deviennent droits)
-    const sk=skewOf(cols);
+    // 1) repérage rapide sur une image réduite (pente et courbure des lignes), pour ne faire qu'UNE lecture fine ensuite
+    const q=Math.min(1,1100/Math.max(W,H)),qw=Math.round(W*q),qh=Math.round(H*q);
+    const geo=async c=>{const s=document.createElement("canvas");s.width=qw;s.height=qh;const g=s.getContext("2d",{willReadFrequently:true});g.drawImage(c,0,0,qw,qh);
+      const cs=await analyze(g.getImageData(0,0,qw,qh).data,qw,qh,wk,()=>{});const C=[...cs].sort((a,b)=>b.lines.length-a.lines.length)[0];
+      return C&&C.lines.length>=4?{...C,lh:C.lh/q,Lf:C.Lf/q,R:C.R/q,top:C.top/q,bot:C.bot/q,x0:C.x0/q,x1:C.x1/q}:null};
+    say("Repérage de la page…");
+    let G=await geo(cv);
+    // 2) photo penchée : l'image est redressée d'après la pente des lignes
+    const sk=G?-G.b:0;if(self.__mdbg)self.__mdbg.push(["SKEW",sk.toFixed(4),G?G.lines.length:0]);
     if(Math.abs(sk)>0.012){
       say("Redressement de la photo…");
       const c2=document.createElement("canvas");c2.width=W;c2.height=H;const g=c2.getContext("2d",{willReadFrequently:true});
       g.fillStyle=edgeColor(px,W,H);g.fillRect(0,0,W,H);g.translate(W/2,H/2);g.rotate(-Math.atan(sk));g.drawImage(cv,-W/2,-H/2);
-      const px2=g.getImageData(0,0,W,H).data,cols2=await analyze(px2,W,H,wk,say);
-      if(cols2.length&&colsQ(cols2)>colsQ(cols)){cv=c2;px=px2;cols=cols2}
+      cv=c2;px=g.getImageData(0,0,W,H).data;G=await geo(cv)||G;
     }
-    // page bombée : on aplatit puis on relit ; gardé seulement si la lecture est meilleure
-    {const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];
-      if(C&&C.lines.length>=4){const dw=dewarp(px,normImg(px,W,H),W,H,C);
-        if(dw){say("Aplatissement de la page…");
-          const c3=document.createElement("canvas");c3.width=W;c3.height=H;const g3=c3.getContext("2d",{willReadFrequently:true});g3.putImageData(new ImageData(dw,W,H),0,0);
-          const cols3=await analyze(dw,W,H,wk,say);if(self.__mdbg){self.__mdbg.push(["DEWARP",colsQ(cols),colsQ(cols3),dw.curv.toFixed(2)]);self.__dw=c3.toDataURL("image/jpeg",0.8)}
-          const q0=colsQ(cols),q3=colsQ(cols3);const mk=cs=>cs.some(C=>C.marks.length);if(cols3.length&&(q3>q0||dw.curv>=0.5&&(mk(cols3)||!mk(cols)))){cv=c3;px=dw;cols=cols3}}}}
+    // 3) page bombée (près de la reliure) : l'image est aplatie si la courbure est nette
+    if(G){const dw=dewarp(px,normImg(px,W,H),W,H,G);
+      if(dw&&dw.curv>=0.5){say("Aplatissement de la page…");
+        const c3=document.createElement("canvas");c3.width=W;c3.height=H;c3.getContext("2d",{willReadFrequently:true}).putImageData(new ImageData(dw,W,H),0,0);
+        cv=c3;px=dw;if(self.__mdbg){self.__mdbg.push(["DEWARP",dw.curv.toFixed(2)]);self.__dw=c3.toDataURL("image/jpeg",0.8)}}}
+    // 4) lecture fine, une seule fois
+    const cols=await analyze(px,W,H,wk,say);
     return{cv,W,H,cols};
 }
 async function scanPhoto(file,tid){
