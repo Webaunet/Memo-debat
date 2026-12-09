@@ -357,7 +357,8 @@ function buildPassages(cols){
       }
     }
   }
-  return out.map(p=>({text:p.parts.join(""),lines:p.lines,ws:p.ws}));
+  // « SI le vent » → « Si le vent » (2 capitales en début de phrase, suivies de minuscules)
+  return out.map(p=>({text:p.parts.join("").replace(/(^|[.!?…]\s+|\n)([A-ZÀ-Ý])([A-ZÀ-Ý])(?=\s+[a-zà-ÿ])/g,(m,a,b,c)=>a+b+c.toLowerCase()),lines:p.lines,ws:p.ws}));
 }
 // passage douteux : trop de mots mal lus (confiance < 60) ou texte incohérent → décoché, à corriger ou à refaire
 const SHORT=new Set("a à y ô au ai as ça ce ci de du en es et eu il je la là le lu ma me mi mû ne né ni nu on or ou où pu qu sa se si ta te tu un va vu vs ah eh oh ok".split(" "));
@@ -367,7 +368,7 @@ function pasDoubt(p){
   if(typeof visSane==="function"&&!visSane(p.text))r.push("texte incohérent");
   // un mot très mal lu, ou un mot court qui n'existe pas en français (« dy », « ti »), suffit à douter
   const bad=(p.ws||[]).filter(x=>{const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t))return false;
-    if(x.c<60&&t.length>=2&&!/['’-]/.test(t))return true;
+    if(x.c<60&&t.length>=2&&!/['’-]/.test(t)&&!/[^\p{L}\p{N}]/u.test(x.t))return true; // la ponctuation (… , ;) fait baisser la confiance sans que le mot soit faux
     return t.length<=2&&!SHORT.has(t.replace(/^[ldjmnstcq]['’]/,""))});
   if(bad.length&&!r.length)r.push("mot douteux : « "+bad.slice(0,3).map(x=>x.t).join(" », « ")+" »");
   return r;

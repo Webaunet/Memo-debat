@@ -1,0 +1,18 @@
+# Garde le projet Supabase gratuit éveillé (il se met en pause après ~7 jours sans requête)
+name: Supabase keepalive
+on:
+  schedule:
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requête légère à la base
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            "https://vrmcvfliclozspfevnvm.supabase.co/rest/v1/rpc/get_share" \
+            -H "apikey: sb_publishable_zzRmXjSSlh15fKqUH3wEWQ_tndrqrXi" \
+            -H "Content-Type: application/json" -d '{"p_id":"keepalive"}')
+          echo "Réponse : $code"
+          test "$code" -lt 500
