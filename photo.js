@@ -360,14 +360,14 @@ function buildPassages(cols){
   return out.map(p=>({text:p.parts.join(""),lines:p.lines,ws:p.ws}));
 }
 // passage douteux : trop de mots mal lus (confiance < 60) ou texte incohérent → décoché, à corriger ou à refaire
-const SHORT=new Set("a à y ô au ai as ça ce ci de du en es et eu il je la là le lu ma me mi mû né ni nu on or ou où pu qu sa se si ta te tu un va vu vs ah eh oh oui non les des une aux ses mes tes ces nos vos par sur pas".split(" "));
+const SHORT=new Set("a à y ô au ai as ça ce ci de du en es et eu il je la là le lu ma me mi mû ne né ni nu on or ou où pu qu sa se si ta te tu un va vu vs ah eh oh ok".split(" "));
 function pasDoubt(p){
   const w=(p.ws||[]).filter(x=>(x.t.match(/\p{L}/gu)||[]).length>=3),r=[];
   if(w.length&&w.filter(x=>x.c<60).length/w.length>0.15)r.push("beaucoup de mots mal lus");
   if(typeof visSane==="function"&&!visSane(p.text))r.push("texte incohérent");
   // un mot très mal lu, ou un mot court qui n'existe pas en français (« dy », « ti »), suffit à douter
   const bad=(p.ws||[]).filter(x=>{const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t))return false;
-    if(x.c<40&&t.length>=2)return true;return t.length<=2&&!SHORT.has(t.replace(/^[ldjmnstcq]['’]/,""))});
+    return t.length<=2&&!SHORT.has(t.replace(/^[ldjmnstcq]['’]/,""))});
   if(bad.length&&!r.length)r.push("mot douteux : « "+bad.slice(0,3).map(x=>x.t).join(" », « ")+" »");
   return r;
 }
@@ -486,7 +486,6 @@ function dewarp(px,n,W,H,C){
     const a0=idx[0],a1=idx[idx.length-1];for(const s of idx){const lin=t[a0]+(t[a1]-t[a0])*(s-a0)/Math.max(1,a1-a0);curv=Math.max(curv,Math.abs(t[s]-lin))}}
   // vraie courbure (la pente seule est déjà corrigée par le redressement) : sinon on ne touche à rien
   // perspective : les lignes du haut et du bas n'ont pas la même pente (une rotation ne suffit pas)
-  {const df=T.filter(t=>t.found.filter(Boolean).length>=3).map(t=>t[S-1]-t[0]),m=med(df);for(const d of df)curv=Math.max(curv,Math.abs(d-m)/2)}
   if(ok<3||curv<0.3*lh)return null;
   const ref=T.map(t=>t[s0]);
   const srcY=(s,y)=>{ // ligne de référence y → y source dans la bande s
