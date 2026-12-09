@@ -367,6 +367,7 @@ function pasDoubt(p){
   if(typeof visSane==="function"&&!visSane(p.text))r.push("texte incohérent");
   // un mot très mal lu, ou un mot court qui n'existe pas en français (« dy », « ti »), suffit à douter
   const bad=(p.ws||[]).filter(x=>{const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t))return false;
+    if(x.c<60&&t.length>=2&&!/['’-]/.test(t))return true;
     return t.length<=2&&!SHORT.has(t.replace(/^[ldjmnstcq]['’]/,""))});
   if(bad.length&&!r.length)r.push("mot douteux : « "+bad.slice(0,3).map(x=>x.t).join(" », « ")+" »");
   return r;
@@ -507,6 +508,25 @@ function dewarp(px,n,W,H,C){
   out.curv=curv/lh;return out;
 }
 function edgeColor(px,W,H){const v=[];for(let x=0;x<W;x+=8){for(const y of[2,H-3]){const i=(y*W+x)*4;v.push(px[i]+px[i+1]+px[i+2])}}v.sort((a,b)=>a-b);const m=Math.round(v[v.length>>1]/3);return`rgb(${m},${m},${m})`}
+async function rereadMarked(cv,cols,wk,say){
+  const todo=[];for(const C of cols)for(const L of C.lines)if(L.ws.some(w=>w.m)&&L.ws.some(w=>w.c<88))todo.push([C,L]);
+  if(!todo.length)return;say("Relecture des lignes marquées…");
+  const mc=ws=>{const v=ws.filter(w=>/\p{L}/u.test(w.t));return v.length?v.reduce((a,w)=>a+w.c,0)/v.length:0};
+  for(const[C,L]of todo.slice(0,24)){
+    const lh=C.lh,x0=Math.max(0,Math.round(L.x0-0.4*lh)),x1=Math.min(cv.width,Math.round(L.x1+0.4*lh)),
+      y0=Math.max(0,Math.round(Math.min(...L.ws.map(w=>w.y0))-0.3*lh)),y1=Math.min(cv.height,Math.round(Math.max(...L.ws.map(w=>w.y1))+0.3*lh));
+    if(x1-x0<10||y1-y0<6)continue;
+    let best=null;
+    for(const k of[1,1.4]){
+      const c=document.createElement("canvas");c.width=Math.round((x1-x0)*2*k);c.height=(y1-y0)*2;const g=c.getContext("2d");
+      g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.filter="grayscale(1) contrast(1.3)";g.drawImage(cv,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);
+      let ls;try{ls=await ocrRun(wk,c,7)}catch(e){continue}
+      const ws=ls.flatMap(l=>l.ws).sort((a,b)=>a.x0-b.x0);if(ws.length!==L.ws.length)continue;
+      const q=mc(ws);if(!best||q>best.q)best={q,ws};
+    }
+    if(best&&best.q>mc(L.ws)+4)L.ws.forEach((w,i)=>{const n=best.ws[i];if(n.c>=w.c-5&&n.t!==w.t){w.t0=w.t;w.t=n.t;w.c=n.c}else w.c=Math.max(w.c,Math.min(n.c,w.c+10))});
+  }
+}
 async function readPhoto(file,say){
     const bmp=await createImageBitmap(file);
     const sc=Math.min(1,2200/Math.max(bmp.width,bmp.height)),W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
@@ -535,6 +555,8 @@ async function readPhoto(file,say){
         cv=c3;px=dw;if(self.__mdbg){self.__mdbg.push(["DEWARP",dw.curv.toFixed(2)]);self.__dw=c3.toDataURL("image/jpeg",0.8)}}}
     // 4) lecture fine, une seule fois
     const cols=await analyze(px,W,H,wk,say);
+    // 5) lignes marquées encore incertaines : relues seules, agrandies, et étirées en largeur (mots écrasés près de la reliure)
+    await rereadMarked(cv,cols,wk,say);
     return{cv,W,H,cols};
 }
 async function scanPhoto(file,tid){
