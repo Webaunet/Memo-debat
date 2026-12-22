@@ -330,7 +330,13 @@ function applyMargin(C,marks,side){
 }
 // en-tête courant et numéro de page : pas du texte à retenir
 function trimPage(C){
-  const L=C.lines,lh=C.lh,let_=l=>l.ws.map(w=>w.t).join("").replace(/[^\p{L}]/gu,""),caps=l=>{const t=let_(l);return t.length>=3&&t.replace(/[^\p{Lu}]/gu,"").length>=0.6*t.length};
+  const L=C.lines,lh=C.lh,real=l=>l.ws.some(w=>/\p{L}{3}/u.test(w.t)&&w.c>=55),num=l=>/^[-–—\s]*\d{1,3}[-–—.\s]*$/.test(l.ws.map(w=>w.t).join(" "));
+  // signe isolé loin du dernier mot (bout de trait, tache) : il faisait passer une fin de paragraphe pour une ligne pleine
+  for(const l of L)for(const end of[1,0])while(l.ws.length>1){const w=end?l.ws[l.ws.length-1]:l.ws[0],v=end?l.ws[l.ws.length-2]:l.ws[1],gap=end?w.x0-v.x1:v.x0-w.x1,k=(w.t.match(/[\p{L}\p{N}]/gu)||[]).length;
+    if(k<=1&&(gap>0.9*lh||w.c<50&&gap>0.45*lh||!k&&gap>0.45*lh&&!/[—–«»?!:;-]/.test(w.t))){if(end)l.ws.pop();else l.ws.shift();fitBox(l)}else break}
+  while(L.length>3&&!real(L[L.length-1])&&!num(L[L.length-1])&&!ENDS.test(L[L.length-1].ws.map(w=>w.t).join(" ")))L.pop();
+  while(L.length>3&&!real(L[0]))L.shift();
+  const let_=l=>l.ws.map(w=>w.t).join("").replace(/[^\p{L}]/gu,""),caps=l=>{const t=let_(l);return t.length>=3&&t.replace(/[^\p{Lu}]/gu,"").length>=0.6*t.length};
   let k=0;while(k<Math.min(3,L.length-3)&&(caps(L[k])||/^[—–-]/.test(L[k].ws[0].t)&&/[—–-]$/.test(L[k].ws[L[k].ws.length-1].t)))k++;
   if(k&&L[k].yc-L[k-1].yc>1.4*lh)L.splice(0,k);
   const z=L[L.length-1];if(L.length>3&&/^[-–—\s]*\d{1,3}[-–—.\s]*$/.test(z.ws.map(w=>w.t).join(" "))&&z.yc-L[L.length-2].yc>1.4*lh)L.pop();
@@ -515,14 +521,20 @@ function crowded(C,raw,side){
   }).length>=4;
 }
 // 1) repérer la colonne de texte sur l'image réduite ; 2) relire la colonne seule, traits de marge effacés (ils gênent la lecture)
-async function analyze(px,W,H,wk,say){
+const cpLines=L=>L.map(l=>({...l,bl:l.bl?{...l.bl}:null,ws:l.ws.map(w=>({...w}))}));
+async function analyze(px,W,H,wk,say,G,quick){
   const n=normImg(px,W,H);
   say("Lecture de la page…");
+  let raw=[],cols=[];
+  if(G&&G.all){raw=moveLines(cpLines(G.raw),1/G.s,0,0);cols=findCols(moveLines(cpLines(G.all),1/G.s,0,0))}
+  if(!cols.length){
   const full=grayCanvas(n,W,H,0,0,W,H,null),s1=Math.min(1,1600/Math.max(W,H));
   let p1=full;
   if(s1<1){p1=document.createElement("canvas");p1.width=Math.round(W*s1);p1.height=Math.round(H*s1);p1.getContext("2d").drawImage(full,0,0,p1.width,p1.height)}
-  let raw=[],cols=findCols(moveLines(await ocrRun(wk,p1,3,raw),1/s1,0,0));moveLines(raw,1/s1,0,0);
+  raw=[];let all=await ocrRun(wk,p1,3,raw);const keep=quick?cpLines(all):null;cols=findCols(moveLines(all,1/s1,0,0));moveLines(raw,1/s1,0,0);
   if(!cols.length&&s1<1){raw=[];cols=findCols(await ocrRun(wk,full,3,raw))}
+  if(quick){cols.raw=raw;cols.all=keep;cols.s1=s1;return cols}
+  }
   const out=[];
   for(const C of cols.slice(0,2)){
     say("Lecture fine de la page…");
@@ -605,18 +617,24 @@ function dewarp(px,n,W,H,C){
   }
   out.curv=curv/lh;return out;
 }
+// netteté des lignes : l'encre par rangée varie d'autant plus que les lignes sont droites
+function rowSharp(n,W,C){
+  const a=Math.max(0,Math.round(C.Lf+C.bL*(C.top+C.bot)/2)),b=Math.min(W-1,Math.round(C.R+C.bR*(C.top+C.bot)/2)),v=[];
+  for(let y=Math.max(0,Math.round(C.top));y<Math.min(n.length/W|0,C.bot);y++){let s=0;for(let x=a;x<b;x+=2)if(n[y*W+x]<0.7)s++;v.push(s)}
+  const m=v.reduce((x,y)=>x+y,0)/v.length;return v.reduce((x,y)=>x+(y-m)**2,0)/v.length/Math.max(1,m*m);
+}
 function edgeColor(px,W,H){const v=[];for(let x=0;x<W;x+=8){for(const y of[2,H-3]){const i=(y*W+x)*4;v.push(px[i]+px[i+1]+px[i+2])}}v.sort((a,b)=>a-b);const m=Math.round(v[v.length>>1]/3);return`rgb(${m},${m},${m})`}
 async function rereadMarked(cv,cols,wk,say){
-  const todo=[];for(const C of cols)for(const L of C.lines)if(L.ws.some(w=>w.m)&&L.ws.some(w=>w.c<88))todo.push([C,L]);
+  const todo=[];for(const C of cols)for(const L of C.lines)if(L.ws.some(w=>w.m)&&L.ws.some(w=>w.c<82))todo.push([C,L]);
   if(!todo.length)return;say("Relecture des lignes marquées…");
   const mc=ws=>{const v=ws.filter(w=>/\p{L}/u.test(w.t));return v.length?v.reduce((a,w)=>a+w.c,0)/v.length:0};
   for(const[C,L]of todo.slice(0,24)){
     const lh=C.lh,x0=Math.max(0,Math.round(L.x0-0.4*lh)),x1=Math.min(cv.width,Math.round(L.x1+0.4*lh)),
       y0=Math.max(0,Math.round(Math.min(...L.ws.map(w=>w.y0))-0.3*lh)),y1=Math.min(cv.height,Math.round(Math.max(...L.ws.map(w=>w.y1))+0.3*lh));
     if(x1-x0<10||y1-y0<6)continue;
-    let best=null;
-    for(const k of[1,1.4]){
-      const c=document.createElement("canvas");c.width=Math.round((x1-x0)*2*k);c.height=(y1-y0)*2;const g=c.getContext("2d");
+    let best=null;const z=Math.max(1,Math.min(2,96/lh));
+    for(const k of[1,1.4]){if(best&&best.q>=90)break;
+      const c=document.createElement("canvas");c.width=Math.round((x1-x0)*z*k);c.height=Math.round((y1-y0)*z);const g=c.getContext("2d");
       g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.filter="grayscale(1) contrast(1.3)";g.drawImage(cv,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);
       let ls;try{ls=await ocrRun(wk,c,7)}catch(e){continue}
       const ws=ls.flatMap(l=>l.ws).sort((a,b)=>a.x0-b.x0);if(ws.length!==L.ws.length)continue;
@@ -647,9 +665,9 @@ async function readPhoto(file,say){
     const q=Math.min(1,1100/Math.max(W,H));
     const small=c=>{const s=document.createElement("canvas");s.width=Math.round(c.width*q);s.height=Math.round(c.height*q);const g=s.getContext("2d",{willReadFrequently:true});g.drawImage(c,0,0,s.width,s.height);return[g.getImageData(0,0,s.width,s.height).data,s.width,s.height]};
     const geo=async c=>{
-      const cs=await analyze(...small(c),wk,()=>{});const C=[...cs].sort((a,b)=>b.lines.length-a.lines.length)[0];if(!C||C.lines.length<4)return null;
+      const cs=await analyze(...small(c),wk,()=>{},null,true);const C=[...cs].sort((a,b)=>b.lines.length-a.lines.length)[0];if(!C||C.lines.length<4)return null;
       const w=C.lines.flatMap(l=>l.ws).filter(w=>/\p{L}{3}/u.test(w.t));
-      return{...C,q:w.length?w.reduce((s,x)=>s+x.c,0)/w.length:0,lh:C.lh/q,Lf:C.Lf/q,R:C.R/q,top:C.top/q,bot:C.bot/q,x0:C.x0/q,x1:C.x1/q}};
+      return{...C,all:cs.all,raw:cs.raw,s:q,q:w.length?w.reduce((s,x)=>s+x.c,0)/w.length:0,lh:C.lh/q,Lf:C.Lf/q,R:C.R/q,top:C.top/q,bot:C.bot/q,x0:C.x0/q,x1:C.x1/q}};
     say("Repérage de la page…");
     if(sideways(...small(cv)))cv=turn(cv,1);
     let G=await geo(cv);
@@ -665,11 +683,11 @@ async function readPhoto(file,say){
     }
     // 3) page bombée (près de la reliure) : l'image est aplatie si la courbure est nette
     if(G){const dw=dewarp(px,normImg(px,W,H),W,H,G);
-      if(dw&&dw.curv>=0.5){say("Aplatissement de la page…");
+      if(dw&&dw.curv>=0.5&&rowSharp(normImg(dw,W,H),W,G)>1.06*rowSharp(normImg(px,W,H),W,G)){say("Aplatissement de la page…");G=null;
         const c3=document.createElement("canvas");c3.width=W;c3.height=H;c3.getContext("2d",{willReadFrequently:true}).putImageData(new ImageData(dw,W,H),0,0);
         cv=c3;px=dw;if(self.__mdbg){self.__mdbg.push(["DEWARP",dw.curv.toFixed(2)]);self.__dw=c3.toDataURL("image/jpeg",0.8)}}}
     // 4) lecture fine, une seule fois
-    const cols=await analyze(px,W,H,wk,say);
+    const cols=await analyze(px,W,H,wk,say,G);
     cols.pg=pageNum(cols);cols.forEach(trimPage);
     if(!cols.pg&&cols.length)await readPageNum(px,W,H,cols,wk);
     // 5) lignes marquées encore incertaines : relues seules, agrandies, et étirées en largeur (mots écrasés près de la reliure)
