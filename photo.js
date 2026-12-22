@@ -2,6 +2,7 @@
 let ocrWorker=null,ocrSay=null,scanBusy=false;
 // plusieurs photos : file d'attente traitée une par une (validation à chaque photo)
 let photoQ=[],photoN=0,photoK=0,photoTid="auto",photoTot=0;
+let photoBook=""; // fiche de lecture en cours : source (livre) imposée aux annotations
 function pickPhoto(tid){
   const i=document.createElement("input");i.type="file";i.accept="image/*";i.multiple=true;i.style.display="none";document.body.append(i);
   i.onchange=()=>{const fs=[...i.files];i.remove();photoStart(fs,tid)};i.click();
@@ -583,7 +584,7 @@ function openReview(R,tid){
   const vx0=Math.max(0,Math.min(...all.map(l=>l.x0))-2.2*lh),vx1=Math.min(R.W,Math.max(...all.map(l=>l.x1))+2.2*lh);
   const vy0=Math.max(0,Math.min(...all.map(l=>l.y0))-lh),vy1=Math.min(R.H,Math.max(...all.map(l=>l.y1))+lh);
   const vw=vx1-vx0,vh=vy1-vy0,k=Math.min(1,1000/vw);
-  const lastT=lsGet("memoLastType")||"arg",lastS=lsGet("memoLastSrcId")||"";
+  const lastT=lsGet("memoLastType")||"arg",lastS=photoBook||lsGet("memoLastSrcId")||"";
   const old=document.getElementById("rv");if(old)old.remove();
   const d=document.createElement("div");d.id="rv";
   d.innerHTML=`<div class="in"><div class="bar"><button class="btn gh" data-r="close">Annuler</button></div>
@@ -637,7 +638,7 @@ function openReview(R,tid){
   };
   d.onclick=e=>{
     const b=e.target.closest("[data-r]");if(!b)return;
-    if(b.dataset.r==="close"){d.remove();document.body.style.overflow="";if(photoQ.length)toast("Import arrêté : "+photoQ.length+" photo"+(photoQ.length>1?"s":"")+" non traitée"+(photoQ.length>1?"s":"")+".");photoQ=[];photoN=0;return}
+    if(b.dataset.r==="close"){d.remove();document.body.style.overflow="";if(photoQ.length)toast("Import arrêté : "+photoQ.length+" photo"+(photoQ.length>1?"s":"")+" non traitée"+(photoQ.length>1?"s":"")+".");photoQ=[];photoN=0;if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b)}return}
     if(b.dataset.r==="book"){pickBook(id=>{d.querySelector("#rvS").innerHTML=srcOpts(id);d.querySelector("#rvSN").hidden=true;hint()});return}
     const t=d.querySelector("#rvT").value,pg=d.querySelector("#rvPg").value.trim();
     let sid=d.querySelector("#rvS").value;
@@ -659,6 +660,7 @@ function afterReview(n,label){
   closeSheet();photoTot+=n;
   if(photoQ.length){toast(photoTot+" fiche"+(photoTot>1?"s":"")+" créée"+(photoTot>1?"s":"")+" — photo suivante…",2500);nextPhoto();return}
   if(photoN>1){n=photoTot;photoN=0}
+  if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b);toast(n+" annotation"+(n>1?"s":"")+" ajoutée"+(n>1?"s":"")+" à la fiche de lecture.",3500);return}
   const d=document.createElement("div");d.className="ov";d.id="sh";
   d.innerHTML=`<div class="sheet" role="dialog" aria-label="Fiches créées"><div class="h"></div><h2 class="ct" style="margin:0">${n} fiche${n>1?"s":""} créée${n>1?"s":""}</h2><p class="mu" style="margin:0">Classée${n>1?"s":""} dans : ${esc(label)}</p>
 <button class="opt pri" data-o="next"><span class="ico">${ic("cam",24)}</span><span><b>Page suivante</b><small>Même livre, classement automatique</small></span></button>

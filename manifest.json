@@ -1,6 +1,6 @@
 {
-  "name": "Mémo Débat",
-  "short_name": "Mémo",
+  "name": "Philomathie",
+  "short_name": "Philomathie",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

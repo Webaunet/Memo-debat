@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Mémo Débat</title>
+<title>Philomathie</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#F5F3EE">
 <link rel="apple-touch-icon" href="ic192.png">
@@ -439,12 +439,12 @@ async function sharePage(id){
   $("#app").innerHTML=`<div class="wrap"><p class="mu">Chargement…</p></div>`;
   let d=null,err="";
   try{d=await sb("/rest/v1/rpc/get_share",{method:"POST",body:{p_id:id}})}catch(e){err=e instanceof TypeError?"Pas de connexion internet.":"Lecture impossible : "+e.message}
-  if(!d||!Array.isArray(d.items)){$("#app").innerHTML=`<div class="wrap"><h1 class="ser">Mémo Débat</h1><p class="mu" style="margin-top:12px">${esc(err||"Ce lien n’existe plus ou a été arrêté par son auteur.")}</p><a class="btn" href="#/" style="margin-top:12px">Ouvrir l’application</a></div>`;return}
+  if(!d||!Array.isArray(d.items)){$("#app").innerHTML=`<div class="wrap"><h1 class="ser">Philomathie</h1><p class="mu" style="margin-top:12px">${esc(err||"Ce lien n’existe plus ou a été arrêté par son auteur.")}</p><a class="btn" href="#/" style="margin-top:12px">Ouvrir l’application</a></div>`;return}
   const ref=it=>{const s=it.src;return[s?s.title+(s.author?" — "+s.author:""):"",it.page?(s&&(s.kind==="Podcast"||s.kind==="Vidéo")?"à ":/^\d/.test(it.page)?"p. ":"")+it.page:""].filter(Boolean).join(" · ")};
   $("#app").innerHTML=`<div class="wrap"><div class="bar noprint"><span class="mu">Partagé en lecture seule</span><button class="btn gh" data-a="a4">${ic("print",18)}Imprimer / PDF</button></div>
 <h1 class="ser">${esc(d.name)}</h1><p class="mu" style="margin:4px 0 0">${esc(d.theme||"")} · ${d.items.length} fiche${d.items.length>1?"s":""} · mis à jour le ${new Date(d.at).toLocaleDateString("fr-FR")}</p>
 <div class="stack">${d.items.map(it=>`<div class="card it"><div class="top">${badge(it.type)}</div><p class="txt" style="-webkit-line-clamp:unset;display:block">${esc(it.text||it.url)}</p>${media(it.url,tsec(it.page))}${Array.isArray(it.imgs)?`<div class="gal">${it.imgs.filter(u=>/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u)).map(u=>`<img src="${u}" alt="" loading="lazy">`).join("")}</div>`:""}${it.cite&&it.cite!==it.text?`<p class="cite">« ${esc(it.cite)} »</p>`:""}${ref(it)?`<div class="src">${ic("book",16)}<span>${esc(ref(it))}</span></div>`:""}${it.verified?`<div class="src">Vérifié le ${esc(fmtDate(it.verified))}</div>`:""}${safeUrl(it.url)?`<div class="src"><a href="${esc(it.url)}" target="_blank" rel="noopener" style="color:var(--pr)">${esc(it.url.replace(/^https?:\/\//,"").slice(0,50))}</a></div>`:""}${it.tags&&it.tags.length?`<div class="chips">${it.tags.map(t=>`<span class="chip sm">#${esc(t)}</span>`).join("")}</div>`:""}</div>`).join("")}</div>
-<p class="mu noprint" style="margin-top:20px">Créé avec Mémo Débat.</p></div>`;
+<p class="mu noprint" style="margin-top:20px">Créé avec Philomathie.</p></div>`;
 }
 
 /* ===== Partage depuis Android (lien YouTube, page web, texte) ===== */
@@ -464,7 +464,7 @@ async function shareFiles(){
     if(m){meta=await m.json();for(let i=0;i<meta.n;i++){const r=await c.match("./__share/"+i);if(r){const b=await r.blob();files.push(new File([b],meta.names[i]||"image-"+(i+1)+".jpg",{type:b.type||"image/jpeg"}))}}}
     await caches.delete("memo-share");
   }catch(e){}
-  if(!meta){toast("Partage introuvable : partage à nouveau vers Mémo Débat.",5000);return}
+  if(!meta){toast("Partage introuvable : partage à nouveau vers Philomathie.",5000);return}
   if(files.length)openShareImgs(files);else shareText(meta.title,meta.text,meta.url);
 }
 function openShareImgs(files){
@@ -500,7 +500,7 @@ function openShare(dr){
   const cur="auto";
   const d=document.createElement("div");d.className="ov";d.id="sh";
   d.innerHTML=`<div class="sheet" role="dialog" aria-label="Ajouter le contenu partagé"><div class="h"></div>
-<h2 class="ct" style="margin:0 0 4px">Ajouter à Mémo Débat</h2>
+<h2 class="ct" style="margin:0 0 4px">Ajouter à Philomathie</h2>
 <p class="mu" style="margin:0;word-break:break-all">${esc((dr.newSrc&&dr.newSrc.title)||dr.url||dr.text).slice(0,160)}</p>
 <label class="lbl" for="shT">Classer dans</label><select id="shT"><option value="auto" selected>Automatique (déduit du contenu)</option>${subs.map(x=>`<option value="${x.sub.id}"${x.sub.id===cur?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select>
 <div class="row" style="margin-top:12px"><button class="btn pri sp" data-o="go">Continuer</button><button class="btn" data-o="no">Annuler</button></div></div>`;
@@ -664,7 +664,7 @@ function fnav(d){
 function home(){
   const tags=allTags();
   $("#app").innerHTML=`<div class="wrap">
-<div class="bar"><h1 class="ser">Mémo Débat</h1><a href="#/c" class="sync"></a></div>
+<div class="bar"><h1 class="ser">Philomathie</h1><a href="#/c" class="sync"></a></div>
 <div class="stack" style="margin-top:8px">
 <div class="srch">${ic("search")}<input id="q" type="search" placeholder="Un argument, un mot-clé…" aria-label="Rechercher"><button class="mic" data-a="micq" aria-label="Recherche vocale">${ic("mic")}</button></div>
 <div id="res" class="stack" style="margin:0"></div>
@@ -780,6 +780,61 @@ function printPage(id){
 <h1 class="ser">${esc(f.sub.name)}</h1><p class="mu" style="margin:4px 0 0">${esc(f.theme.name)} · ${items.length} fiche${items.length>1?"s":""} · ${new Date().toLocaleDateString("fr-FR")}</p>
 <div class="stack">${items.map(it=>{const sl=srcLabel(it);return`<div class="card it"><div class="top"><span>${badge(it.type)}${revBadge(it)}</span></div><p class="txt" style="-webkit-line-clamp:unset;display:block">${esc(it.text||it.url)}</p>${it.imgs&&it.imgs.length?`<div class="gal">${it.imgs.map(i=>`<img data-img="${i}" alt="">`).join("")}</div>`:""}${it.cite&&it.cite!==it.text?`<p class="cite">« ${esc(it.cite)} »</p>`:""}${sl?`<div class="src">${ic("book",16)}<span>${relDot(srcOf(it))}${esc(sl)}</span></div>`:""}${it.url?`<p class="mu" style="margin:0;word-break:break-all;font-size:13px">${esc(it.url)}</p>`:""}${it.verified?`<p class="mu" style="margin:0;font-size:13px">Vérifié le ${esc(fmtDate(it.verified))}</p>`:""}</div>`}).join("")||'<p class="mu">Aucune fiche.</p>'}</div></div>`;
   hydrate();
+}
+/* ===== Fiche de lecture : un livre, toutes ses annotations (fiches de la base commune), l'essentiel à retenir ===== */
+const bookItems=id=>allSubs().flatMap(x=>x.sub.items.filter(i=>i.src===id).map(i=>[i,x.sub.id,x.theme.name+" › "+x.sub.name]))
+  .sort((a,b)=>{const p=x=>{const m=String(x.page||"").match(/\d+/);return m?+m[0]:1e9};return p(a[0])-p(b[0])||String(a[0].t||"").localeCompare(String(b[0].t||""))});
+const sumHash=items=>hash32(items.map(x=>x[0].text).join("\n"));
+// résumé local, sans IA : phrases qui concentrent les mots les plus présents dans l'ensemble des annotations
+function localSummary(items){
+  const docs=items.map(x=>String(x[0].text||"").replace(/\s+/g," ").trim()).filter(Boolean),df={};
+  docs.forEach(d=>new Set(toks(d)).forEach(w=>df[w]=(df[w]||0)+1));
+  const sents=[];docs.forEach((d,k)=>(d.match(/[^.!?…]+[.!?…]*/g)||[d]).forEach(t=>{t=t.trim();const w=[...new Set(toks(t))];if(w.length>=3)sents.push({t,k,o:sents.length,sc:w.reduce((a,x)=>a+(df[x]||0),0)/Math.sqrt(w.length)})}));
+  const n=Math.min(6,Math.max(2,Math.ceil(docs.length/2))),seen=new Set(),pts=[];
+  for(const s of sents.slice().sort((a,b)=>b.sc-a.sc)){if(pts.length>=n)break;if(seen.has(s.k)&&docs.length>=n)continue;seen.add(s.k);pts.push(s)}
+  pts.sort((a,b)=>a.o-b.o);
+  const kw=Object.entries(df).filter(([w,c])=>c>=2).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([w])=>w);
+  return{pts:pts.map(s=>clip(s.t,320)),kw,by:"local"};
+}
+async function aiSummary(s,items){
+  let txt="",i=0;for(const x of items){const l="- "+(x[0].page?"(p. "+x[0].page+") ":"")+x[0].text.replace(/\s+/g," ")+"\n";if(txt.length+l.length>24000)break;txt+=l;i++}
+  const prompt=`Voici les passages qu’une personne a annotés dans le livre « ${s.title} »${s.author?" de "+s.author:""}. Fais la synthèse de SES annotations (pas du livre en général) et réponds UNIQUEMENT par un objet JSON :
+- "essentiel" : 3 à 6 phrases courtes en français, ce qu’il faut retenir de ces passages, dans l’ordre logique
+- "these" : une phrase qui résume l’idée centrale
+- "mots_cles" : 3 à 6 mots-clés
+N’ajoute aucune idée absente des passages.
+Passages :
+${txt}`;
+  const o=parseJson(await geminiCall([{text:prompt}],gKey(),gModel()));
+  const pts=[o.these,...(Array.isArray(o.essentiel)?o.essentiel:[])].filter(x=>typeof x==="string"&&x.trim()).map(x=>clip(x.trim(),320));
+  if(!pts.length)throw new Error("réponse vide");
+  return{pts,kw:(Array.isArray(o.mots_cles)?o.mots_cles:[]).slice(0,6).map(String),by:"gemini",these:!!o.these};
+}
+const sumBusy=new Set(),sumTried=new Set();
+async function makeSummary(id,force){
+  const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s||!items.length||sumBusy.has(id))return;
+  const h=sumHash(items);if(!force&&s.sum&&s.sum.h===h)return;
+  let r=null;
+  if(typeof gKey==="function"&&gKey()&&(force||!sumTried.has(id+h))){sumBusy.add(id);sumTried.add(id+h);if(location.hash==="#/l/"+id)readingPage(id);
+    try{r=await aiSummary(s,items)}catch(e){toast("Résumé par Gemini impossible ("+clip(e.message||"",40)+") : résumé local.",4000)}finally{sumBusy.delete(id)}}
+  if(!r)r=localSummary(items);
+  s.sum={...r,h,n:items.length,at:now()};save();if(location.hash==="#/l/"+id)readingPage(id);
+}
+function readingPage(id){
+  const s=db.sources.find(x=>x.id===id);if(!s)return go("#/s");
+  const items=bookItems(id),sm=s.sum,stale=sm&&sm.h!==sumHash(items),busy=sumBusy.has(id);
+  const cover=s.isbn?`<img src="https://covers.openlibrary.org/b/isbn/${esc(s.isbn)}-M.jpg?default=false" alt="" onerror="this.remove()" style="width:84px;border-radius:6px;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.15)">`:"";
+  $("#app").innerHTML=`<div class="wrap"><div class="bar noprint"><a href="#/r/${id}" class="back">${ic("back")}Source</a><button class="btn gh" data-a="a4">${ic("print",18)}PDF</button></div>
+<div class="row" style="gap:14px;align-items:flex-start;margin-top:6px">${cover}<div class="sp"><p class="mu" style="margin:0;text-transform:uppercase;letter-spacing:.06em;font-size:12px">Fiche de lecture</p><h1 class="ser" style="margin:2px 0 0">${esc(s.title)}</h1><p class="mu" style="margin:4px 0 0">${esc([s.author,s.year].filter(Boolean).join(" · "))}</p></div></div>
+<button class="btn pri noprint" data-a="readAdd" data-r="${id}" style="margin-top:14px">${ic("cam",20)}Ajouter des pages annotées</button>
+<h2 class="sec" style="margin-top:18px">L’essentiel à retenir</h2>
+<div class="card">${busy?'<p class="mu" style="margin:0">Résumé en cours…</p>':!items.length?'<p class="mu" style="margin:0">Photographie tes pages annotées : le résumé de tes annotations apparaîtra ici.</p>':sm?`<ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px">${sm.pts.map((p,k)=>`<li${sm.these&&!k?' style="font-weight:600"':""}>${esc(p)}</li>`).join("")}</ul>${sm.kw&&sm.kw.length?`<div class="chips" style="margin-top:10px">${sm.kw.map(w=>`<span class="chip sm">${esc(w)}</span>`).join("")}</div>`:""}<p class="mu" style="margin:10px 0 0;font-size:13px">${sm.by==="gemini"?"Synthèse rédigée par Gemini à partir de tes annotations":"Extraits clés choisis automatiquement parmi tes annotations"} · ${sm.n} annotation${sm.n>1?"s":""}${stale?" · <b>à mettre à jour</b>":""}</p>`:'<p class="mu" style="margin:0">Résumé en préparation…</p>'}</div>
+${items.length?`<button class="btn gh noprint" data-a="readSum" data-r="${id}" style="align-self:flex-start;margin-top:8px">${ic("edit",18)}Refaire le résumé${typeof gKey==="function"&&gKey()?" (Gemini)":""}</button>`:""}
+<h2 class="sec" style="margin-top:18px">Mes annotations (${items.length})</h2>
+<div class="stack" style="margin-top:8px">${items.map(([i,h,lab])=>itemCard(i,h,(i.page?"p. "+i.page+" · ":"")+lab)).join("")||'<p class="mu">Aucune annotation pour l’instant.</p>'}</div>
+${items.length&&!(typeof gKey==="function"&&gKey())?'<p class="mu noprint" style="font-size:13px;margin-top:12px">Pour une vraie synthèse rédigée (et non des extraits), ajoute une clé Gemini gratuite dans Compte : seul le texte de tes annotations est envoyé à Google.</p>':""}</div>${tabs("s")}`;
+  hydrate();
+  if(items.length&&(!sm||stale)&&!busy)makeSummary(id);
 }
 function trashPage(){
   const T=db.trash||[];
@@ -934,6 +989,7 @@ function sourcePage(id){
 <label class="lbl" for="sU">Lien</label><input id="sU" type="url" value="${esc(s.url)}" placeholder="https://…">
 <label class="lbl" for="sN">Notes sur l’œuvre</label><textarea id="sN" rows="3">${esc(s.note)}</textarea>
 <div class="row" style="margin-top:16px"><button class="btn pri sp" type="submit">Enregistrer</button>${isNew?"":`<button type="button" class="btn dg" data-a="delSrc" data-r="${id}">Supprimer</button>`}</div></form>
+${isNew?"":`<a class="btn" href="#/l/${id}" style="margin-top:12px">${ic("book",18)}Fiche de lecture</a>`}
 ${cites.length?`<div class="stack"><h2 class="sec">Fiches de cette source (${cites.length})</h2>${cites.map(c=>itemCard(c[0],c[1],c[2])).join("")}</div>`:""}</div>${tabs("s")}`;
   $("#sf").onsubmit=ev=>{
     ev.preventDefault();
@@ -984,7 +1040,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="card row" href="#/x"><span class="sp"><b>Corbeille</b><br><span class="mu">Fiches supprimées, gardées 30 jours</span></span><span class="cnt">${(db.trash||[]).length}</span>${ic("chev",18)}</a>
 <div class="card"><b>Sauvegarde</b><p class="mu" style="margin:0">Un fichier de secours de toutes tes fiches.</p>
 <div class="row"><button class="btn sp" data-a="export">Exporter</button><button class="btn sp" data-a="import">Importer</button><input id="file" type="file" accept=".json" hidden></div></div>
-<p class="mu">Mémo Débat · mise à jour 14 (09/12)</p></div></div>${tabs("c")}`;
+<p class="mu">Philomathie · mise à jour 15 (22/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1015,7 +1071,8 @@ function openSheet(sid){
   const d=document.createElement("div");d.className="ov";d.id="sh";
   d.innerHTML=`<div class="sheet" role="dialog" aria-label="Ajouter une fiche"><div class="h"></div>
 <label class="lbl" for="shT" style="margin:0">Classer dans</label><select id="shT"><option value="auto"${cur==="auto"?" selected":""}>Automatique (déduit du contenu)</option>${subs.map(x=>`<option value="${x.sub.id}"${x.sub.id===cur?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select>
-<button class="opt pri" data-o="photo"><span class="ico">${ic("cam",24)}</span><span><b>Photo annotée</b><small>Une ou plusieurs pages marquées au crayon : je repère les passages</small></span></button>
+<button class="opt pri" data-o="read"><span class="ico">${ic("book",24)}</span><span><b>Fiche de lecture</b><small>La couverture, puis tes pages annotées : toutes tes annotations + l’essentiel à retenir</small></span></button>
+<button class="opt" data-o="photo"><span class="ico">${ic("cam",24)}</span><span><b>Photo annotée</b><small>Une ou plusieurs pages marquées au crayon : je repère les passages</small></span></button>
 <button class="opt" data-o="dict"><span class="ico">${ic("mic")}</span><span><b>Dicter</b><small>Je parle, le texte s’écrit</small></span></button>
 <button class="opt" data-o="paste"><span class="ico">${ic("link")}</span><span><b>Coller un texte ou un lien</b><small>Depuis le presse-papiers</small></span></button>
 <button class="opt" data-o="write"><span class="ico">${ic("edit")}</span><span><b>Écrire une fiche</b><small>Argument, exemple, chiffre, concept</small></span></button>
@@ -1025,6 +1082,7 @@ function openSheet(sid){
     const b=e.target.closest("[data-o]");if(!b)return;
     const t=$("#shT").value,o=b.dataset.o;if(t!=="auto")lsSet("memoLastSub",t);closeSheet();
     if(o==="photo")pickPhoto(t);
+    else if(o==="read")pickBook(id=>go("#/l/"+id));
     else if(o==="img")imageFlow(t);
     else if(o==="write")go("#/e/"+t+"/new");
     else if(o==="dict"){draft={dict:true};go("#/e/"+t+"/new")}
@@ -1051,6 +1109,7 @@ function route(){
   else if(k==="a")p[1]?cheat(p[1]):debatePicker();
   else if(k==="c")accountPage();
   else if(k==="x")trashPage();
+  else if(k==="l"&&p[1])readingPage(p[1]);
   else if(k==="k"&&p[1])printPage(p[1]);
   else if(k==="p"&&p[1])sharePage(p[1]);
   else home();
@@ -1090,6 +1149,8 @@ document.addEventListener("click",e=>{
   else if(a==="link")linkSheet(sid,iid);
   else if(a==="unlink"){const L=locate(iid),o=locate(tid);if(L)L.it.links=(L.it.links||[]).filter(x=>x!==tid);if(o)o.it.links=(o.it.links||[]).filter(x=>x!==iid);if(L)L.it.u=now();if(o)o.it.u=now();save();fiche(sid,iid)}
   else if(a==="hist")histSheet(sid,iid);
+  else if(a==="readAdd"){photoBook=b.dataset.r;pickPhoto("auto")}
+  else if(a==="readSum")makeSummary(b.dataset.r,true);
   else if(a==="verNow"){const L=locate(iid);if(L){const t=new Date(),pad=x=>String(x).padStart(2,"0");L.it.verified=t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());L.it.u=now();save();fiche(sid,iid);toast("Date de vérification mise à jour.")}}
   else if(a==="trBack"){const x=(db.trash||[])[+tid];if(x){let f=findSub(x.sid);if(!f)f=findSub(commitPlace({theme:x.theme,sub:x.sub}));f.sub.items.unshift(x.it);db.trash.splice(+tid,1);save();trashPage();toast("Restaurée dans « "+f.sub.name+" ».")}}
   else if(a==="trDel"){const x=(db.trash||[])[+tid];if(x&&confirm("Supprimer définitivement cette fiche ? Impossible d’annuler.")){dropImgs(x.it.imgs||[]);db.trash.splice(+tid,1);save();trashPage()}}
