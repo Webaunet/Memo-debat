@@ -15,7 +15,7 @@ function pickPhoto(tid){
     d.innerHTML=`<div class="sheet" role="dialog" aria-label="Pages annotées"><div class="h"></div><h2 class="ct" style="margin:0">${n?`${n} page${s} prête${s}`:"Pages annotées"}</h2>
 ${n?`<button class="opt pri" data-o="go"><span class="ico">${ic("book",24)}</span><span><b>Lire ${n>1?`les ${n} pages`:"la page"}</b><small>Je repère les passages marqués</small></span></button>`:""}
 <button class="opt${n?"":" pri"}" data-o="cam"><span class="ico">${ic("cam",24)}</span><span><b>${n?"Photographier une autre page":"Prendre une photo"}</b><small>${n?"Elle s’ajoute aux précédentes":"Avec l’appareil photo, une page à la fois"}</small></span></button>
-<button class="opt" data-o="gal"><span class="ico">${ic("img",24)}</span><span><b>Choisir dans mes photos</b><small>Une ou plusieurs photos déjà prises</small></span></button>
+<button class="opt" data-o="gal"><span class="ico">${ic("img",24)}</span><span><b>Choisir dans mes photos</b><small>Toutes tes photos d’un coup, lues à la suite</small></span></button>
 <button class="btn gh" data-o="no">${n?"Abandonner":"Annuler"}</button></div>`};
   const quit=()=>{photoBook="";closeSheet()};
   d.onclick=e=>{
@@ -31,7 +31,7 @@ ${n?`<button class="opt pri" data-o="go"><span class="ico">${ic("book",24)}</spa
 // dans l'ordre de prise de vue (l'ordre de sélection peut être inversé) : numéro du fichier, sinon date
 function shotOrder(fs){const k=f=>{const m=String(f.name).match(/\d{6,}/g);return m?m.join("").padStart(24,"0"):""};
   return fs.length<2?fs:fs.every(k)&&new Set(fs.map(k)).size===fs.length?[...fs].sort((a,b)=>k(a)<k(b)?-1:1):[...fs].sort((a,b)=>a.lastModified-b.lastModified)}
-function photoStart(fs,tid){fs=shotOrder(fs);if(!fs.length)return;photoR.clear();photoPg=0;photoQ=fs.slice(1);photoN=fs.length;photoK=1;photoTid=tid;photoTot=0;scanPhoto(fs[0],tid)}
+function photoStart(fs,tid){fs=shotOrder(fs);if(!fs.length)return;if(fs.length>1){batchStart(fs,tid);return}if(!B)photoR.clear();photoPg=0;photoQ=fs.slice(1);photoN=fs.length;photoK=1;photoTid=tid;photoTot=0;scanPhoto(fs[0],tid)}
 function nextPhoto(){if(!photoQ.length)return false;photoK++;scanPhoto(photoQ.shift(),photoTid);return true}
 async function getOcr(){
   if(!window.Tesseract){
@@ -724,7 +724,7 @@ async function joinNext(R,files,say){
     N.skip=0;await joinNext(N,files.slice(1),say);N.skip=1;
     if(N.join){text=glue(text,N.join.text);ws=ws.concat(N.join.ws);end=(N.join.pg||"").split("-").pop()||end}
   }
-  R.join={text,ws,pg:R.page&&end?R.page+"-"+end:R.page||""};
+  R.join={text,ws,imgs:[passCrop(N,f),...(N.join?N.join.imgs:[])],pg:R.page&&end?R.page+"-"+end:R.page||""};
 }
 async function scanPhoto(file,tid){
   if(scanBusy)return;scanBusy=true;
@@ -842,3 +842,110 @@ function afterReview(n,label){
   };
   document.body.append(d);
 }
+
+/* ===== Import groupé : toutes les photos sont lues à la suite, en arrière-plan, puis validées sur un seul écran =====
+   Photos et avancement sont gardés sur le téléphone (base « memo-lot ») : si Android ferme l'appli, l'import reprend où il en était. */
+let B=null,_ldb=null,wakeL=null;
+const ldb=()=>_ldb||(_ldb=new Promise((ok,ko)=>{const r=indexedDB.open("memo-lot",1);r.onupgradeneeded=()=>r.result.createObjectStore("x",{keyPath:"id"});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)}));
+const ldo=async(mode,fn)=>{const d=await ldb();return new Promise((ok,ko)=>{const t=d.transaction("x",mode),q=fn(t.objectStore("x"));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>ko(t.error)})};
+const pl=(n,w)=>n+" "+w+(n>1?"s":"");
+async function batchSave(){if(!B)return;const{files,run,...st}=B;try{await ldo("readwrite",s=>s.put({id:"st",...st}))}catch(e){}}
+async function batchClear(){B=null;photoR.clear();wake(false);batchBar();try{await ldo("readwrite",s=>s.clear())}catch(e){}}
+function wake(on){ // écran allumé pendant la lecture (Android met la page en pause quand il s'éteint)
+  if(!on){if(wakeL){wakeL.release().catch(()=>{});wakeL=null}return}
+  if(!wakeL&&navigator.wakeLock)navigator.wakeLock.request("screen").then(l=>{wakeL=l;l.addEventListener("release",()=>{if(wakeL===l)wakeL=null})}).catch(()=>{});
+}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&B&&B.run)wake(true)});
+async function batchStart(fs,tid){
+  const book=photoBook;photoBook="";
+  if(B&&B.book!==book){toast("Un autre import est en attente : termine-le d'abord.",4500);if(!B.run)openBatch();return}
+  if(!B)B={book,tid,files:[],n:0,k:0,pg:0,cards:[],miss:[],skips:{},ms:0};
+  const from=B.n;B.files.push(...fs);B.n=B.files.length;batchSave();batchRun();
+  // copie des photos sur le téléphone, une par une
+  const L=B;for(let i=from;i<L.n&&B===L;i++)try{await ldo("readwrite",s=>s.put({id:"f"+i,f:new Blob([L.files[i]],{type:L.files[i].type||"image/jpeg"})}))}catch(e){break}
+}
+// extrait de la photo en face du passage, pour vérifier d'un coup d'œil
+function passCrop(R,p){
+  try{
+    const L=[...p.lines],C=R.cols.find(c=>c.lines.includes(L[0]))||R.cols[0],lh=C.lh,x0=Math.max(0,Math.min(...L.map(l=>l.x0))-1.8*lh),x1=Math.min(R.cv.width,Math.max(...L.map(l=>l.x1))+1.8*lh),y0=Math.max(0,Math.min(...L.map(l=>l.y0))-0.5*lh),y1=Math.min(R.cv.height,Math.max(...L.map(l=>l.y1))+0.5*lh);
+    return shrink(R.cv,x0,y0,x1-x0,y1-y0,900);
+  }catch(e){return""}
+}
+function shrink(cv,x,y,w,h,max){const k=Math.min(1,max/w),c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));c.getContext("2d").drawImage(cv,x,y,w,h,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.6)}
+async function batchRun(){
+  const L=B;if(!L||L.run)return;L.run=1;wake(true);batchBar();
+  while(B===L&&L.k<L.n){
+    const i=L.k,f=L.files[i],t0=Date.now();
+    try{
+      const R=await photoRead(f);if(B!==L)return;
+      if(i in L.skips){R.skip=1;if(L.skips[i])R.page=L.skips[i]}
+      else if(+R.page&&+R.page<=L.pg)R.page="";
+      if(!R.cols.length)throw new Error("texte illisible");
+      await joinNext(R,L.files.slice(i+1),()=>{});if(B!==L)return;
+      for(let j=i+1;j<L.n;j++){const q=photoR.get(L.files[j]);if(!q)break;const N=await q.catch(()=>null);if(!N||!N.skip)break;L.skips[j]=N.page||""}
+      L.pg=Math.max(L.pg,+R.page||0);
+      const ps=passOf(R);
+      for(const p of ps){const d=pasDoubt(p);L.cards.push({i,t:p.text,pg:p.pg||R.page||"",d:d.join(", "),on:d.length?0:1,j:p.suite?1:0,imgs:[passCrop(R,p),...(p.suite?R.join.imgs:[])].filter(Boolean)})}
+      if(!ps.length&&!R.skip)L.miss.push({i,why:"aucune annotation repérée",img:shrink(R.cv,0,0,R.cv.width,R.cv.height,300)});
+    }catch(e){if(B!==L)return;L.miss.push({i,why:"photo illisible",img:""})}
+    photoR.delete(f);L.k++;L.ms+=Date.now()-t0;batchBar();await batchSave();
+  }
+  if(B!==L)return;
+  L.run=0;wake(false);batchBar();
+  if(!document.getElementById("rv")&&!document.getElementById("sh")&&!document.getElementById("bk")&&location.hash===(L.book?"#/l/"+L.book:"#/"))openBatch();
+}
+// bandeau au-dessus des onglets
+function batchBar(){
+  let d=document.getElementById("lot");document.body.classList.toggle("haslot",!!B);
+  if(!B){if(d)d.remove();return}
+  if(!d){d=document.createElement("div");d.id="lot";d.className="noprint";d.setAttribute("role","status");document.body.append(d);
+    d.onclick=e=>{const b=e.target.closest("[data-l]");if(!b)return;
+      if(b.dataset.l==="open")openBatch();
+      else if(confirm("Arrêter l'import ? Les photos déjà lues seront oubliées."))batchClear()}}
+  const run=B.k<B.n,left=B.k?Math.max(1,Math.round(B.ms/B.k*(B.n-B.k)/60000)):0;
+  d.innerHTML=run?`<div class="lt"><b>Photo ${Math.min(B.n,B.k+1)} sur ${B.n}</b><small>${pl(B.cards.length,"annotation")}${left?" · encore "+left+" min environ":""}</small><i><u style="width:${Math.round(100*B.k/B.n)}%"></u></i></div><button class="btn" data-l="stop">Arrêter</button>`
+    :`<div class="lt"><b>${pl(B.cards.length,"annotation")} à valider</b><small>${pl(B.n,"photo")} lue${B.n>1?"s":""}</small></div><button class="btn pri" data-l="open">Vérifier</button>`;
+}
+// écran unique de validation
+function openBatch(){
+  const L=B;if(!L)return;const old=document.getElementById("rv");if(old)old.remove();
+  const lastT=lsGet("memoLastType")||"arg",bad=L.cards.filter(c=>c.d).length,d=document.createElement("div");d.id="rv";d.className="lotv";
+  d.innerHTML=`<div class="in"><div class="bar"><button class="btn gh" data-r="close">Plus tard</button></div>
+<h1 class="ser">${pl(L.cards.length,"annotation")} · ${pl(L.n,"photo")}</h1>
+<p class="mu">${bad?`<b style="color:#b3261e">${bad} à vérifier</b> (décochée${bad>1?"s":""}, un mot est douteux). `:""}Corrige si besoin, puis crée tout d'un coup.</p>
+<label class="lbl" for="btD">Classer dans</label><select id="btD"><option value="__auto">Automatique (déduit du contenu)</option>${allSubs().map(x=>`<option value="${x.sub.id}"${x.sub.id===L.tid?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select>
+<div class="g3"><div><label class="lbl" for="btT">Type</label><select id="btT">${TYPES.map(x=>`<option value="${x[0]}"${x[0]===lastT?" selected":""}>${x[1]}</option>`).join("")}</select></div><div><label class="lbl" for="btS">Source</label><select id="btS">${srcOpts(L.book||lsGet("memoLastSrcId")||"").replace(/<option value="__new">.*?<\/option>/,"")}</select></div></div>
+<div id="btP">${L.cards.map((c,i)=>`<div class="card pas" data-i="${i}"><div class="row" style="align-items:center;gap:8px"><label class="chk" style="flex:1"><input type="checkbox"${c.on?" checked":""}><b>Annotation ${i+1}</b></label><label class="chk" style="flex:none">p. <input class="bpg" value="${esc(c.pg)}" placeholder="n°" aria-label="Page" inputmode="numeric"></label></div>
+${c.d?`<p class="mu" style="margin:0;color:#b3261e">À vérifier (${esc(c.d)}) : corrige, puis coche.</p>`:""}${c.j?'<p class="mu" style="margin:0">À cheval sur deux pages, réunie.</p>':""}
+<textarea rows="${Math.min(16,Math.max(3,Math.ceil(c.t.length/42)))}">${esc(c.t)}</textarea>
+${c.imgs.length?`<details${c.d?" open":""}><summary>Voir la photo</summary>${c.imgs.map(u=>`<img src="${u}" alt="Extrait de la page" loading="lazy">`).join("")}</details>`:""}</div>`).join("")}</div>
+${L.miss.length?`<h2 class="sec">Photos sans annotation (${L.miss.length})</h2>${L.miss.map((m,i)=>`<div class="card pas"><div class="row" style="align-items:center">${m.img?`<img src="${m.img}" alt="" style="width:64px;margin:0">`:""}<span class="mu" style="flex:1">Photo ${m.i+1} : ${esc(m.why)}</span><button class="btn" data-r="miss" data-i="${i}">Ouvrir</button></div></div>`).join("")}`:""}
+<button class="btn gh" data-r="drop" style="margin-top:12px">Abandonner cet import</button>
+<div class="stick"><button class="btn pri" data-r="ok" id="btOk">Créer</button></div></div>`;
+  document.body.append(d);document.body.style.overflow="hidden";
+  const keep=()=>{d.querySelectorAll("#btP .pas").forEach(e=>{const c=L.cards[+e.dataset.i];c.t=e.querySelector("textarea").value;c.on=e.querySelector("input[type=checkbox]").checked?1:0;c.pg=e.querySelector(".bpg").value.trim()});batchSave()};
+  const shut=()=>{d.remove();document.body.style.overflow=""};
+  const count=()=>{const n=d.querySelectorAll("#btP input[type=checkbox]:checked").length,b=d.querySelector("#btOk");b.textContent=n?"Créer "+pl(n,"fiche"):"Créer";b.disabled=!n};
+  count();d.onchange=e=>{if(e.target.type==="checkbox")count();if(e.target.closest("#btP"))keep()};
+  d.onclick=async e=>{
+    const b=e.target.closest("[data-r]");if(!b)return;const r=b.dataset.r;
+    if(r==="close"){keep();shut();return}
+    if(r==="drop"){if(confirm("Abandonner cet import ? Rien ne sera créé.")){shut();batchClear()}return}
+    if(r==="miss"){keep();const m=L.miss.splice(+b.dataset.i,1)[0];batchSave();shut();photoBook=L.book;photoN=0;photoQ=[];scanPhoto(L.files[m.i],L.tid);return}
+    keep();const on=L.cards.filter(c=>c.on&&c.t.trim()),off=L.cards.length-on.length;if(!on.length)return;
+    if(off&&!confirm(pl(off,"annotation")+" non cochée"+(off>1?"s":"")+" ne ser"+(off>1?"ont":"a")+" pas créée"+(off>1?"s":"")+". Continuer ?"))return;
+    const t=d.querySelector("#btT").value,sid=d.querySelector("#btS").value,to=d.querySelector("#btD").value;let dest="";
+    for(const c of[...on].reverse()){dest=to==="__auto"?commitPlace(planPlace({text:c.t,src:sid})):to;const f=findSub(dest);if(f)f.sub.items.unshift(newItem({type:t,text:c.t.trim(),src:sid,page:c.pg}))}
+    lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);save();shut();const bk=L.book||sid;await batchClear();
+    if(bk){if(location.hash==="#/l/"+bk)route();else go("#/l/"+bk)}else go("#/t/"+dest);
+    toast(pl(on.length,"annotation")+" ajoutée"+(on.length>1?"s":"")+(bk?" à la fiche de lecture.":"."),4000);
+  };
+}
+// reprise d'un import interrompu
+(async()=>{try{
+  const st=await ldo("readonly",s=>s.get("st")),fs=await ldo("readonly",s=>s.getAll());if(B||!fs.length)return;
+  const f=fs.filter(x=>/^f\d+$/.test(x.id)).sort((a,b)=>a.id.slice(1)-b.id.slice(1)).map(x=>x.f);
+  if(!st){if(f.length)await ldo("readwrite",s=>s.clear());return}
+  if(f.length<=st.k&&!st.cards.length){await ldo("readwrite",s=>s.clear());return}
+  const{id,...r}=st;B={...r,files:f,n:Math.max(st.k,f.length)};if(B.k<B.n){toast("Import repris à la photo "+(B.k+1)+" sur "+B.n+".",4000);batchRun()}else batchBar();
+}catch(e){}})();

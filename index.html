@@ -126,6 +126,11 @@ mark{background:var(--hl);color:#1C1B19;border-radius:3px;padding:0 1px}
 #rvC{width:100%;height:auto;display:block;border-radius:12px;margin:10px 0;cursor:pointer;border:1px solid var(--ln)}
 #rv .stick{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--ln);margin-top:12px}
 #rv .stick .btn{width:100%}
+#rv.lotv{z-index:20}.lotv details summary{min-height:36px;display:flex;align-items:center;color:var(--pr);cursor:pointer}.lotv details img{width:100%;border-radius:10px;border:1px solid var(--ln);margin-top:6px;display:block}
+.lotv .bpg{width:78px;min-height:40px;padding:6px 8px}
+#lot{position:fixed;left:12px;right:12px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:6;max-width:696px;margin:0 auto;background:var(--sf);border:1px solid var(--ln);border-radius:18px;box-shadow:0 6px 24px rgba(28,27,25,.18);padding:12px 12px 12px 16px;display:flex;align-items:center;gap:12px}
+#lot .lt{flex:1;min-width:0}#lot b{display:block;font-size:15px}#lot small{display:block;font-size:13px;color:var(--mu)}#lot i{display:block;height:5px;border-radius:3px;background:var(--bg);margin-top:8px;overflow:hidden}#lot u{display:block;height:100%;background:var(--pr);border-radius:3px;transition:width .4s}
+#lot .btn{flex:none;min-height:44px}.haslot .fab{margin-bottom:88px}.haslot .wrap{padding-bottom:190px}
 .pas{gap:6px;margin-top:8px;padding:12px}
 .chk{display:flex;align-items:center;gap:10px;min-height:32px}.chk input{width:22px;height:22px;min-height:0;margin:0}
 .pas textarea{min-height:80px;font-size:15px}
@@ -783,7 +788,7 @@ function printPage(id){
 }
 /* ===== Fiche de lecture : un livre, toutes ses annotations (fiches de la base commune), l'essentiel à retenir ===== */
 const bookItems=id=>allSubs().flatMap(x=>x.sub.items.filter(i=>i.src===id).map(i=>[i,x.sub.id,x.theme.name+" › "+x.sub.name]))
-  .sort((a,b)=>{const p=x=>{const m=String(x.page||"").match(/\d+/);return m?+m[0]:1e9};return p(a[0])-p(b[0])||String(a[0].t||"").localeCompare(String(b[0].t||""))});
+  .sort((a,b)=>{const p=x=>{const m=String(x.page||"").match(/\d+/g);return m?+m[0]+(m[1]?.5:0):1e9};return p(a[0])-p(b[0])||String(a[0].t||"").localeCompare(String(b[0].t||""))});
 const sumHash=items=>hash32(items.map(x=>x[0].text).join("\n"));
 // résumé local, sans IA : phrases qui concentrent les mots les plus présents dans l'ensemble des annotations
 function localSummary(items){
@@ -1040,7 +1045,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="card row" href="#/x"><span class="sp"><b>Corbeille</b><br><span class="mu">Fiches supprimées, gardées 30 jours</span></span><span class="cnt">${(db.trash||[]).length}</span>${ic("chev",18)}</a>
 <div class="card"><b>Sauvegarde</b><p class="mu" style="margin:0">Un fichier de secours de toutes tes fiches.</p>
 <div class="row"><button class="btn sp" data-a="export">Exporter</button><button class="btn sp" data-a="import">Importer</button><input id="file" type="file" accept=".json" hidden></div></div>
-<p class="mu">Philomathie · mise à jour 19 (22/12)</p></div></div>${tabs("c")}`;
+<p class="mu">Philomathie · mise à jour 20 (23/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
