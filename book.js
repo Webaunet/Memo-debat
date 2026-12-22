@@ -141,7 +141,7 @@ async function searchBooks(q){
   const[a,b]=await bothCat(olSearch(w),bnfSearch(w)),qs=new Set(bkToks(q)),cov=(t,s)=>t.length?t.filter(x=>s.has(x)).length/t.length:0,seen=new Map();
   for(const x of [...(b||[]),...(a||[])]){
     const main=bkToks(x.title.split(/\s[:;.]\s|\.\s/)[0]),au=bkToks(x.author),k=main.join(" ")+"|"+(au[au.length-1]||""),o=seen.get(k);
-    if(o){for(const f of ["isbn","year","author"])if(!o[f])o[f]=x[f];continue}
+    if(o){for(const f of ["isbn","year","author"])if(!o[f])o[f]=x[f];if(/[(\[]/.test(o.title)&&!/[(\[]/.test(x.title))o.title=x.title;continue}
     seen.set(k,{...x,_s:2*cov([...qs],new Set([...bkToks(x.title),...au]))+cov(main,qs)+(au.some(t=>t.length>2&&qs.has(t))?1:0)});
   }
   return[...seen.values()].sort((x,y)=>y._s-x._s).slice(0,8).map(({_s,...x})=>x);
