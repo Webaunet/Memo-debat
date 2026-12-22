@@ -174,7 +174,7 @@ function bookSource(b){
   let s=db.sources.find(x=>(b.isbn&&x.isbn===b.isbn)||x.id===id);
   if(!s){
     const nid=newSource({title:t,author:b.author||"",year:String(b.year||""),kind:"Livre",url:b.url||"",isbn:b.isbn||"",cat:themeFromSubjects(b.subjects),note:""});
-    return nid;
+    save();return nid; // enregistré tout de suite : sans ça, le livre disparaissait à la fermeture de l'appli
   }
   let ch=0;
   for(const [k,v] of [["author",b.author],["year",String(b.year||"")],["isbn",b.isbn],["cat",themeFromSubjects(b.subjects)],["url",b.url]])if(v&&!s[k]){s[k]=v;ch=1}

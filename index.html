@@ -666,6 +666,12 @@ function fnav(d){
   location.replace("#/f/"+t[0]+"/"+t[1]);
 }
 /* ===== Vues ===== */
+// accueil : accès direct aux fiches de lecture (les livres lus le plus récemment d'abord)
+function readsBlock(){
+  const its=allSubs().flatMap(x=>x.sub.items),L=db.sources.filter(s=>s.kind==="Livre").map(s=>{const v=its.filter(i=>i.src===s.id);return[s,v.length,v.reduce((m,i)=>String(i.t||"")>m?String(i.t||""):m,String(s.u||""))]}).sort((a,b)=>b[2]>a[2]?1:-1);
+  return`<div class="bar"><h2 class="sec">Mes lectures</h2><button class="lnk" data-a="addRead">Ajouter un livre</button></div>
+${L.length?L.slice(0,4).map(([s,n])=>`<a class="card row" href="#/l/${s.id}"><span class="sp"><span class="ct">${esc(s.title)}</span><br><span class="mu">${esc([s.author,s.year].filter(Boolean).join(" · ")||"Fiche de lecture")}</span></span><span class="cnt">${n}</span>${ic("chev",20)}</a>`).join("")+(L.length>4?`<a class="lnk" href="#/s" style="align-self:flex-start">Tous mes livres (${L.length})</a>`:""):'<p class="mu" style="margin:0">Choisis un livre, puis photographie tes pages annotées.</p>'}`;
+}
 function home(){
   const tags=allTags();
   $("#app").innerHTML=`<div class="wrap">
@@ -675,6 +681,7 @@ function home(){
 <div id="res" class="stack" style="margin:0"></div>
 <div id="main" class="stack" style="margin:0">
 <a href="#/a" class="deb"><span class="ico">${ic("star",22)}</span><span class="sp"><b>Mode débat</b><small>L’antisèche d’un sujet, en un geste</small></span>${ic("chev",20)}</a>
+${readsBlock()}
 <div class="bar"><h2 class="sec">Thèmes</h2><button class="lnk" data-a="addTheme">Nouveau thème</button></div>
 ${db.themes.map(t=>`<a class="card row" href="#/h/${t.id}"><span class="sp"><span class="ct">${esc(t.name)}</span><br><span class="mu">${t.subs.length?esc(t.subs.slice(0,3).map(s=>s.name).join(" · ")+(t.subs.length>3?" …":"")):"Aucun sujet"}</span></span><span class="cnt">${t.subs.reduce((n,s)=>n+nItems(s),0)}</span>${ic("chev",18)}</a>`).join("")||'<p class="mu">Aucun thème pour l’instant. Crée le premier : par exemple « Écologie », puis un sujet à l’intérieur.</p>'}
 ${tags.length?`<div class="chips">${tags.slice(0,12).map(t=>`<button class="chip sm" data-a="tag" data-t="${esc(t)}">#${esc(t)}</button>`).join("")}</div>`:""}
@@ -985,6 +992,7 @@ function sourcePage(id){
   const cites=isNew?[]:allSubs().flatMap(x=>x.sub.items.filter(i=>i.src===id).map(i=>[i,x.sub.id,x.sub.name]));
   $("#app").innerHTML=`<div class="wrap"><div class="bar"><a href="#/s" class="back">${ic("back")}Sources</a></div>
  <h1 class="ser">${isNew?"Nouvelle source":esc(s.title)}</h1>${s.isbn?`<p class="mu" style="margin:4px 0 0">ISBN ${esc(s.isbn)}${s.cat?" · thème probable : "+esc(s.cat):""}</p>`:""}
+${isNew||s.kind!=="Livre"?"":`<a class="btn pri" href="#/l/${id}" style="margin-top:12px">${ic("book",18)}Ouvrir la fiche de lecture</a>`}
 <form id="sf" autocomplete="off">
 <label class="lbl" for="sT">Titre</label><input id="sT" value="${esc(s.title)}" required>
 <label class="lbl" for="sA">Auteur</label><input id="sA" value="${esc(s.author)}">
@@ -994,7 +1002,7 @@ function sourcePage(id){
 <label class="lbl" for="sU">Lien</label><input id="sU" type="url" value="${esc(s.url)}" placeholder="https://…">
 <label class="lbl" for="sN">Notes sur l’œuvre</label><textarea id="sN" rows="3">${esc(s.note)}</textarea>
 <div class="row" style="margin-top:16px"><button class="btn pri sp" type="submit">Enregistrer</button>${isNew?"":`<button type="button" class="btn dg" data-a="delSrc" data-r="${id}">Supprimer</button>`}</div></form>
-${isNew?"":`<a class="btn" href="#/l/${id}" style="margin-top:12px">${ic("book",18)}Fiche de lecture</a>`}
+
 ${cites.length?`<div class="stack"><h2 class="sec">Fiches de cette source (${cites.length})</h2>${cites.map(c=>itemCard(c[0],c[1],c[2])).join("")}</div>`:""}</div>${tabs("s")}`;
   $("#sf").onsubmit=ev=>{
     ev.preventDefault();
@@ -1045,7 +1053,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="card row" href="#/x"><span class="sp"><b>Corbeille</b><br><span class="mu">Fiches supprimées, gardées 30 jours</span></span><span class="cnt">${(db.trash||[]).length}</span>${ic("chev",18)}</a>
 <div class="card"><b>Sauvegarde</b><p class="mu" style="margin:0">Un fichier de secours de toutes tes fiches.</p>
 <div class="row"><button class="btn sp" data-a="export">Exporter</button><button class="btn sp" data-a="import">Importer</button><input id="file" type="file" accept=".json" hidden></div></div>
-<p class="mu">Philomathie · mise à jour 20 (23/12)</p></div></div>${tabs("c")}`;
+<p class="mu">Philomathie · mise à jour 21 (23/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1154,6 +1162,7 @@ document.addEventListener("click",e=>{
   else if(a==="link")linkSheet(sid,iid);
   else if(a==="unlink"){const L=locate(iid),o=locate(tid);if(L)L.it.links=(L.it.links||[]).filter(x=>x!==tid);if(o)o.it.links=(o.it.links||[]).filter(x=>x!==iid);if(L)L.it.u=now();if(o)o.it.u=now();save();fiche(sid,iid)}
   else if(a==="hist")histSheet(sid,iid);
+  else if(a==="addRead")pickBook(id=>go("#/l/"+id));
   else if(a==="readAdd"){photoBook=b.dataset.r;pickPhoto("auto")}
   else if(a==="readSum")makeSummary(b.dataset.r,true);
   else if(a==="verNow"){const L=locate(iid);if(L){const t=new Date(),pad=x=>String(x).padStart(2,"0");L.it.verified=t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());L.it.u=now();save();fiche(sid,iid);toast("Date de vérification mise à jour.")}}

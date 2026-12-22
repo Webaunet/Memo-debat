@@ -859,7 +859,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 async function batchStart(fs,tid){
   const book=photoBook;photoBook="";
   if(B&&B.book!==book){toast("Un autre import est en attente : termine-le d'abord.",4500);if(!B.run)openBatch();return}
-  if(!B)B={book,tid,files:[],n:0,k:0,pg:0,cards:[],miss:[],skips:{},ms:0};
+  if(!B)B={book,bk:book?{...db.sources.find(s=>s.id===book)}:null,tid,files:[],n:0,k:0,pg:0,cards:[],miss:[],skips:{},ms:0};
   const from=B.n;B.files.push(...fs);B.n=B.files.length;batchSave();batchRun();
   // copie des photos sur le téléphone, une par une
   const L=B;for(let i=from;i<L.n&&B===L;i++)try{await ldo("readwrite",s=>s.put({id:"f"+i,f:new Blob([L.files[i]],{type:L.files[i].type||"image/jpeg"})}))}catch(e){break}
@@ -909,12 +909,14 @@ function batchBar(){
 // écran unique de validation
 function openBatch(){
   const L=B;if(!L)return;const old=document.getElementById("rv");if(old)old.remove();
+  if(L.book&&!db.sources.some(s=>s.id===L.book)){if(L.bk&&L.bk.title){db.sources.push(L.bk);save()}else L.book=""} // livre disparu entre-temps : remis, ou à choisir
   const lastT=lsGet("memoLastType")||"arg",bad=L.cards.filter(c=>c.d).length,d=document.createElement("div");d.id="rv";d.className="lotv";
   d.innerHTML=`<div class="in"><div class="bar"><button class="btn gh" data-r="close">Plus tard</button></div>
 <h1 class="ser">${pl(L.cards.length,"annotation")} · ${pl(L.n,"photo")}</h1>
 <p class="mu">${bad?`<b style="color:#b3261e">${bad} à vérifier</b> (décochée${bad>1?"s":""}, un mot est douteux). `:""}Corrige si besoin, puis crée tout d'un coup.</p>
 <label class="lbl" for="btD">Classer dans</label><select id="btD"><option value="__auto">Automatique (déduit du contenu)</option>${allSubs().map(x=>`<option value="${x.sub.id}"${x.sub.id===L.tid?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select>
 <div class="g3"><div><label class="lbl" for="btT">Type</label><select id="btT">${TYPES.map(x=>`<option value="${x[0]}"${x[0]===lastT?" selected":""}>${x[1]}</option>`).join("")}</select></div><div><label class="lbl" for="btS">Source</label><select id="btS">${srcOpts(L.book||lsGet("memoLastSrcId")||"").replace(/<option value="__new">.*?<\/option>/,"")}</select></div></div>
+${L.book?"":`<button class="btn pri" data-r="book" style="margin-top:10px">${ic("cam",18)}Choisir le livre de ces pages</button>`}
 <div id="btP">${L.cards.map((c,i)=>`<div class="card pas" data-i="${i}"><div class="row" style="align-items:center;gap:8px"><label class="chk" style="flex:1"><input type="checkbox"${c.on?" checked":""}><b>Annotation ${i+1}</b></label><label class="chk" style="flex:none">p. <input class="bpg" value="${esc(c.pg)}" placeholder="n°" aria-label="Page" inputmode="numeric"></label></div>
 ${c.d?`<p class="mu" style="margin:0;color:#b3261e">À vérifier (${esc(c.d)}) : corrige, puis coche.</p>`:""}${c.j?'<p class="mu" style="margin:0">À cheval sur deux pages, réunie.</p>':""}
 <textarea rows="${Math.min(16,Math.max(3,Math.ceil(c.t.length/42)))}">${esc(c.t)}</textarea>
@@ -930,6 +932,7 @@ ${L.miss.length?`<h2 class="sec">Photos sans annotation (${L.miss.length})</h2>$
   d.onclick=async e=>{
     const b=e.target.closest("[data-r]");if(!b)return;const r=b.dataset.r;
     if(r==="close"){keep();shut();return}
+    if(r==="book"){pickBook(id=>{L.book=id;L.bk={...db.sources.find(s=>s.id===id)};d.querySelector("#btS").innerHTML=srcOpts(id).replace(/<option value="__new">.*?<\/option>/,"");b.textContent="Livre choisi : "+(L.bk.title||"");b.classList.remove("pri");batchSave()});return}
     if(r==="drop"){if(confirm("Abandonner cet import ? Rien ne sera créé.")){shut();batchClear()}return}
     if(r==="miss"){keep();const m=L.miss.splice(+b.dataset.i,1)[0];batchSave();shut();photoBook=L.book;photoN=0;photoQ=[];scanPhoto(L.files[m.i],L.tid);return}
     keep();const on=L.cards.filter(c=>c.on&&c.t.trim()),off=L.cards.length-on.length;if(!on.length)return;
