@@ -3,9 +3,29 @@ let ocrWorker=null,ocrSay=null,scanBusy=false;
 // plusieurs photos : file d'attente traitée une par une (validation à chaque photo)
 let photoQ=[],photoN=0,photoK=0,photoTid="auto",photoTot=0;
 let photoBook=""; // fiche de lecture en cours : source (livre) imposée aux annotations
+// cam : ouvre directement l'appareil photo (le sélecteur d'images d'Android ne le propose plus)
+function askFile(cam,multi,cb){
+  const i=document.createElement("input");i.type="file";i.accept="image/*";if(cam)i.setAttribute("capture","environment");else i.multiple=!!multi;i.style.display="none";document.body.append(i);
+  i.onchange=()=>{const fs=[...i.files];i.remove();if(fs.length)cb(fs)};i.click();
+}
 function pickPhoto(tid){
-  const i=document.createElement("input");i.type="file";i.accept="image/*";i.multiple=true;i.style.display="none";document.body.append(i);
-  i.onchange=()=>{const fs=[...i.files];i.remove();photoStart(fs,tid)};i.click();
+  closeSheet();const shots=[],d=document.createElement("div");d.className="ov";d.id="sh";
+  const draw=()=>{const n=shots.length,s=n>1?"s":"";
+    d.innerHTML=`<div class="sheet" role="dialog" aria-label="Pages annotées"><div class="h"></div><h2 class="ct" style="margin:0">${n?`${n} page${s} prête${s}`:"Pages annotées"}</h2>
+${n?`<button class="opt pri" data-o="go"><span class="ico">${ic("book",24)}</span><span><b>Lire ${n>1?`les ${n} pages`:"la page"}</b><small>Je repère les passages marqués</small></span></button>`:""}
+<button class="opt${n?"":" pri"}" data-o="cam"><span class="ico">${ic("cam",24)}</span><span><b>${n?"Photographier une autre page":"Prendre une photo"}</b><small>${n?"Elle s’ajoute aux précédentes":"Avec l’appareil photo, une page à la fois"}</small></span></button>
+<button class="opt" data-o="gal"><span class="ico">${ic("img",24)}</span><span><b>Choisir dans mes photos</b><small>Une ou plusieurs photos déjà prises</small></span></button>
+<button class="btn gh" data-o="no">${n?"Abandonner":"Annuler"}</button></div>`};
+  const quit=()=>{photoBook="";closeSheet()};
+  d.onclick=e=>{
+    if(e.target===d){if(!shots.length)quit();return}
+    const b=e.target.closest("[data-o]");if(!b)return;const o=b.dataset.o;
+    if(o==="no")quit();
+    else if(o==="go"){closeSheet();photoStart(shots,tid)}
+    else if(o==="cam")askFile(true,false,fs=>{shots.push(...fs);draw()});
+    else if(o==="gal")askFile(false,true,fs=>{if(shots.length){shots.push(...fs);draw()}else{closeSheet();photoStart(fs,tid)}});
+  };
+  draw();document.body.append(d);
 }
 function photoStart(fs,tid){if(!fs.length)return;photoQ=fs.slice(1);photoN=fs.length;photoK=1;photoTid=tid;photoTot=0;scanPhoto(fs[0],tid)}
 function nextPhoto(){if(!photoQ.length)return false;photoK++;scanPhoto(photoQ.shift(),photoTid);return true}

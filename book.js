@@ -139,6 +139,7 @@ function pickBook(done){
   const recent=db.sources.filter(s=>s.kind==="Livre").sort((a,b)=>(b.u||"").localeCompare(a.u||"")).slice(0,5);
   d.innerHTML=`<div class="sheet" role="dialog" aria-label="Choisir un livre"><div class="h"></div><h2 class="ct" style="margin:0">Choisir un livre</h2>
 <button class="opt pri" data-b="cam"><span class="ico">${ic("cam",24)}</span><span><b>Photographier le livre</b><small>Code-barres au dos (le plus fiable), sinon la couverture</small></span></button>
+<button class="opt" data-b="gal"><span class="ico">${ic("img",24)}</span><span><b>Choisir dans mes photos</b><small>Une photo du livre déjà prise</small></span></button>
 <div class="row"><input id="bkQ" placeholder="Titre, auteur ou ISBN" enterkeyhint="search" aria-label="Rechercher un livre"><button class="btn pri" data-b="find" style="flex:none">Chercher</button></div>
 <p class="mu" id="bkSt" style="margin:0;min-height:20px" role="status"></p>
 <div id="bkL" class="stack" style="margin:0;gap:8px"></div>
@@ -189,10 +190,8 @@ function pickBook(done){
     const k=b.dataset.b;
     if(k==="close")d.remove();
     else if(k==="find")find();
-    else if(k==="cam"){
-      const i=document.createElement("input");i.type="file";i.accept="image/*";i.style.display="none";document.body.append(i);
-      i.onchange=()=>{const f=i.files[0];i.remove();if(f)photo(f)};i.click();
-    }else if(k==="pick"){
+    else if(k==="cam"||k==="gal")askFile(k==="cam",false,fs=>photo(fs[0]));
+    else if(k==="pick"){
       const it=list[+b.dataset.i];if(!it)return;
       if(it._id){d.remove();ocrSay=null;done(it._id,it)}else pick(it);
     }
