@@ -2,6 +2,7 @@
 let ocrWorker=null,ocrSay=null,scanBusy=false;
 // plusieurs photos : file d'attente traitée une par une (validation à chaque photo)
 let photoQ=[],photoN=0,photoK=0,photoTid="auto",photoTot=0;
+let photoPg=0; // dernière page connue : les numéros ne peuvent qu'augmenter d'une photo à l'autre
 let photoBook=""; // fiche de lecture en cours : source (livre) imposée aux annotations
 // cam : ouvre directement l'appareil photo (le sélecteur d'images d'Android ne le propose plus)
 function askFile(cam,multi,cb){
@@ -27,7 +28,10 @@ ${n?`<button class="opt pri" data-o="go"><span class="ico">${ic("book",24)}</spa
   };
   draw();document.body.append(d);
 }
-function photoStart(fs,tid){if(!fs.length)return;photoQ=fs.slice(1);photoN=fs.length;photoK=1;photoTid=tid;photoTot=0;scanPhoto(fs[0],tid)}
+// dans l'ordre de prise de vue (l'ordre de sélection peut être inversé) : numéro du fichier, sinon date
+function shotOrder(fs){const k=f=>{const m=String(f.name).match(/\d{6,}/g);return m?m.join("").padStart(24,"0"):""};
+  return fs.length<2?fs:fs.every(k)&&new Set(fs.map(k)).size===fs.length?[...fs].sort((a,b)=>k(a)<k(b)?-1:1):[...fs].sort((a,b)=>a.lastModified-b.lastModified)}
+function photoStart(fs,tid){fs=shotOrder(fs);if(!fs.length)return;photoR.clear();photoPg=0;photoQ=fs.slice(1);photoN=fs.length;photoK=1;photoTid=tid;photoTot=0;scanPhoto(fs[0],tid)}
 function nextPhoto(){if(!photoQ.length)return false;photoK++;scanPhoto(photoQ.shift(),photoTid);return true}
 async function getOcr(){
   if(!window.Tesseract){
@@ -40,6 +44,11 @@ async function getOcr(){
     return w;
   })();
   try{return await ocrWorker}catch(e){ocrWorker=null;throw e}
+}
+let ocrChain=Promise.resolve();
+function ocrAt(wk,psm,img,out){
+  const r=ocrChain.then(async()=>{await wk.setParameters({tessedit_pageseg_mode:String(psm)});try{return out?await wk.recognize(img,{},out):await wk.recognize(img)}finally{await wk.setParameters({tessedit_pageseg_mode:"3"})}});
+  ocrChain=r.catch(()=>{});return r;
 }
 const med=a=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 function maxF(a,w,h,r){const o=new Float32Array(a.length);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let m=0;for(let dy=-r;dy<=r;dy++){const yy=Math.min(h-1,Math.max(0,y+dy));for(let dx=-r;dx<=r;dx++){const v=a[yy*w+Math.min(w-1,Math.max(0,x+dx))];if(v>m)m=v}}o[y*w+x]=m}return o}
@@ -276,7 +285,7 @@ function marginMarks(n,px,W,H,C,side){
   }
   // reflets d'un trait plus fort juste à côté : écartés
   {const str=p=>med(p.pt.map(([r,k])=>R[r*nk+k]));for(const p of paths){p.r0=p.pt[0][0];p.r1=p.pt[p.pt.length-1][0];p.at=new Map(p.pt);p.s=str(p)}
-    for(let i=paths.length-1;i>=0;i--){const p=paths[i];if(paths.some(q=>{if(q===p||q.s<1.6*p.s)return false;let c=0;for(const[r,k]of p.pt)if(q.at.has(r)&&Math.abs(q.at.get(r)-k)<=8)c++;return c>0.6*p.pt.length}))paths.splice(i,1)}}
+    for(let i=paths.length-1;i>=0;i--){const p=paths[i];if(paths.some(q=>{if(q===p||q.s<1.6*p.s)return false;let c=0;for(const[r,k]of p.pt)if(q.at.has(r)&&Math.abs(q.at.get(r)-k)<=5)c++;return c>0.6*p.pt.length}))paths.splice(i,1)}}
   const own=new Uint8Array(nr*nk);for(const p of paths)for(const[r,k]of p.pt)for(let j=-4;j<=4;j++)if(k+j>=0&&k+j<nk)own[r*nk+k+j]=1;
   for(const p of paths){
     const N=p.pt.length;p.y0=yA+p.r0*dy;p.y1=yA+(p.r1+1)*dy;p.len=(p.y1-p.y0)/lh;p.km=med(p.pt.map(q=>q[1]));
@@ -297,23 +306,34 @@ function marginMarks(n,px,W,H,C,side){
   // double trait : deux chemins face à face, à peu près parallèles (ils peuvent se rejoindre à un bout)
   for(const p of paths)for(const q of paths){if(p===q||!fine(p)||!fine(q)||q.len<0.7||Math.min(p.s,q.s)<0.4*Math.max(p.s,q.s))continue;
     const ds=[];for(const[r,k]of p.pt)if(q.at.has(r))ds.push(Math.abs(q.at.get(r)-k));
-    if(ds.length<0.5*Math.max(p.pt.length,q.pt.length))continue;const m=med(ds),sp=med(ds.map(v=>Math.abs(v-m)));
-    if(m>=4&&m<=27&&sp<=0.3*m+1.5){p.tint=same(p,q);if(p.tint<=0.006)p.pair=q}}
+    const a=Math.min(p.pt.length,q.pt.length),b=Math.max(p.pt.length,q.pt.length);if(ds.length<0.8*a||a<0.25*b)continue; // l'un des deux peut n'être suivi qu'en partie (traits qui se croisent)
+    const m=med(ds),sp=med(ds.map(v=>Math.abs(v-m))),ends=Math.max(Math.abs(p.y0-q.y0),Math.abs(p.y1-q.y1))<=0.5*lh; // mêmes extrémités : tracés du même geste
+    // du papier clair entre les deux traits (à la reliure, le second « trait » n'est que le dégradé du premier)
+    const gap=[];for(const[r,k]of p.pt){const j=q.at.get(r);if(j===undefined||Math.abs(j-k)<5)continue;const lo=Math.min(j,k),hi=Math.max(j,k);let x=0;for(let i=lo+2;i<=hi-2;i++)x=Math.max(x,B[r*nk+i]);gap.push(x-Math.max(B[r*nk+k],B[r*nk+j]))}
+    if(gap.length<0.25*ds.length||med(gap)<0.03)continue;
+    if(m>=3.5&&m<=27&&sp<=0.5*m+1.5){p.gap=med(gap);p.tint=same(p,q);if(p.tint<=(ends?0.015:0.006))p.pair=q}}
   const good=paths.filter(p=>{
     if(!p.pair)p.tint=same(p,p);
     const ok=p.pair?p.len>=0.8:fine(p)&&p.len>=1.2&&p.s>=0.08&&p.iso<=0.03&&p.pap>=0.88&&p.diff<=0.06&&p.tint<=0.004;
-    if(DBG)DBG.push([side,ok?"OK":"non",p.pair?"double":"simple","y",Math.round(p.y0),Math.round(p.y1),"x",Math.round(ex((p.y0+p.y1)/2)+side*(o0+p.km*st)),"len",p.len.toFixed(1),"s",p.s.toFixed(3),"tint",p.tint.toFixed(3),"cov",p.cov.toFixed(2),"iso",p.iso.toFixed(2),"pap",p.pap.toFixed(2),"diff",p.diff.toFixed(2)]);
+    if(DBG)DBG.push([side,ok?"OK":"non",p.pair?"double":"simple","y",Math.round(p.y0),Math.round(p.y1),"x",Math.round(ex((p.y0+p.y1)/2)+side*(o0+p.km*st)),"len",p.len.toFixed(1),"s",p.s.toFixed(3),"tint",p.tint.toFixed(3),"cov",p.cov.toFixed(2),"gap",(p.gap||0).toFixed(3),"iso",p.iso.toFixed(2),"pap",p.pap.toFixed(2),"diff",p.diff.toFixed(2)]);
     return ok});
   return good.map(p=>{const pts=[];
     for(const[r,k]of p.pt)for(let y=Math.round(yA+r*dy);y<Math.round(yA+(r+1)*dy);y++)for(let j=-3*st;j<=4*st;j++){const x=Math.round(ex(y)+side*(o0+k*st+j));if(x>=0&&x<W&&y>=0&&y<H&&n[y*W+x]<0.93)pts.push(y*W+x)}
-    return{y0:p.y0,y1:p.y1,x:ex((p.y0+p.y1)/2)+side*(o0+(p.km+.5)*st),pts,dbl:!!p.pair}});
+    return{y0:p.y0,y1:p.y1,x:ex((p.y0+p.y1)/2)+side*(o0+(p.km+.5)*st),pts,dbl:!!p.pair,f:p.len*p.s}});
 }
 function applyMargin(C,marks,side){
   const gr=[];for(const m of [...marks].sort((a,b)=>a.y0-b.y0)){const g=gr.find(g=>m.y0<=g.y1&&m.y1>=g.y0);if(g){g.y1=Math.max(g.y1,m.y1);m.g=g}else{const h={y0:m.y0,y1:m.y1};gr.push(h);m.g=h}}
   for(const m of marks)for(const L of C.lines){
     const xx=Math.min(Math.max(m.x,L.x0),L.x1),yb=baseY(L,xx)-C.b*(m.x-xx); // ligne courte : on prolonge avec la pente de la page
-    if(m.y0<=yb-0.3*C.lh&&m.y1>=yb-0.15*C.lh){m.used=1;const part=m.y1<yb+0.2*C.lh||m.y0>yb-0.75*C.lh;for(const w of L.ws){if(!w.m||!part)w.mp=part&&!(w.m&&!w.mp);w.m=1;if(!w.g)w.g=m.g}}
+    if(m.y0<=yb-0.3*C.lh&&m.y1>=yb-0.15*C.lh){m.used=1;const part=m.y1<yb-0.02*C.lh||m.y0>yb-0.5*C.lh;for(const w of L.ws){if(!w.m||!part)w.mp=part&&!(w.m&&!w.mp);w.m=1;if(!w.g)w.g=m.g}}
   }
+}
+// en-tête courant et numéro de page : pas du texte à retenir
+function trimPage(C){
+  const L=C.lines,lh=C.lh,let_=l=>l.ws.map(w=>w.t).join("").replace(/[^\p{L}]/gu,""),caps=l=>{const t=let_(l);return t.length>=3&&t.replace(/[^\p{Lu}]/gu,"").length>=0.6*t.length};
+  let k=0;while(k<Math.min(3,L.length-3)&&(caps(L[k])||/^[—–-]/.test(L[k].ws[0].t)&&/[—–-]$/.test(L[k].ws[L[k].ws.length-1].t)))k++;
+  if(k&&L[k].yc-L[k-1].yc>1.4*lh)L.splice(0,k);
+  const z=L[L.length-1];if(L.length>3&&/^[-–—\s]*\d{1,3}[-–—.\s]*$/.test(z.ws.map(w=>w.t).join(" "))&&z.yc-L[L.length-2].yc>1.4*lh)L.pop();
 }
 // soulignements sous la ligne de base
 function underMarks(n,W,H,C){
@@ -378,6 +398,9 @@ function hiMarks(px,n,W,C){
 // phrases complètes contenant au moins un mot marqué, regroupées en passages
 function buildPassages(cols){
   const out=[];
+  // une phrase dont seuls quelques mots sont en face du trait n'est gardée que si ce trait n'en couvre aucune autre mieux
+  const cnt=new Map();for(const C of cols)for(const l of C.lines)for(const w of l.ws)if(w.m)cnt.set(w.g,(cnt.get(w.g)||0)+1);
+  const only=seg=>{const g=seg.find(r=>r.w.m).w.g;return seg.filter(r=>r.w.m&&r.w.g===g).length>=0.6*cnt.get(g)};
   for(const C of [...cols].sort((a,b)=>a.x0-b.x0)){
     const lh=C.lh,paras=[];let cur=null,prev=null,pass=null;
     for(const l of C.lines){
@@ -401,7 +424,8 @@ function buildPassages(cols){
         if(nx&&!(ENDS.test(ws[i].w.t)&&!ABBR.test(ws[i].w.t)&&/^[«"“(\[—–A-ZÀ-ÖØ-Þ0-9]/.test(nx.w.t)))continue;
         const seg=ws.slice(st,i+1),t=text.slice(seg[0].s,seg[seg.length-1].e);st=i+1;
         // une phrase qui ne touche le trait que par une ligne à peine couverte (fin du trait en crochet) n'est pas retenue
-        if(!seg.some(r=>r.w.m&&!r.w.mp)){pass=null;continue}
+        const nm=seg.filter(r=>r.w.m).length;
+        if(!seg.some(r=>r.w.g==="tap")&&(!seg.some(r=>r.w.m&&!r.w.mp)||nm<0.35*seg.length&&!only(seg))){pass=null;continue}
         const gs=new Set(seg.filter(r=>r.w.m).map(r=>r.w.g));
         if(pass&&pass.p!==p&&![...gs].some(g=>pass.g.has(g)))pass=null; // autre paragraphe, autre marque : nouveau passage
         if(!pass){pass={parts:[],lines:new Set(),p:null,ws:[]};out.push(pass)}
@@ -410,23 +434,42 @@ function buildPassages(cols){
     }
   }
   // « SI le vent » → « Si le vent » (2 capitales en début de phrase, suivies de minuscules)
-  return out.map(p=>({text:p.parts.join("").replace(/(^|[.!?…]\s+|\n)([A-ZÀ-Ý])([A-ZÀ-Ý])(?=\s+[a-zà-ÿ])/g,(m,a,b,c)=>a+b+c.toLowerCase()),lines:p.lines,ws:p.ws}));
+  return out.map(p=>({text:p.parts.join("").replace(/(^|[.!?…]\s+|\n)([A-ZÀ-Ý])([A-ZÀ-Ý])(?=\s+[a-zà-ÿ])/g,(m,a,b,c)=>a+b+c.toLowerCase()),lines:p.lines,ws:p.ws})).map(p=>{const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];
+    p.top=!!C&&p.lines.has(C.lines[0]);p.open=!!C&&p.lines.has(C.lines[C.lines.length-1])&&!ENDS.test(p.text.trim());return p});
 }
 // passage douteux : trop de mots mal lus (confiance < 60) ou texte incohérent → décoché, à corriger ou à refaire
-const SHORT=new Set("a à y ô au ai as ça ce ci de du en es et eu il je la là le lu ma me mi mû ne né ni nu on or ou où pu qu sa se si ta te tu un va vu vs ah eh oh ok".split(" "));
+const SHORT=new Set("dû dé té né pô fi ru us ex if os an ut a à y ô au ai as ça ce ci de du en es et eu il je la là le lu ma me mi mû ne né ni nu on or ou où pu qu sa se si ta te tu un va vu vs ah eh oh ok".split(" "));
 function pasDoubt(p){
   const w=(p.ws||[]).filter(x=>(x.t.match(/\p{L}/gu)||[]).length>=3),r=[];
   if(w.length&&w.filter(x=>x.c<60).length/w.length>0.15)r.push("beaucoup de mots mal lus");
   if(typeof visSane==="function"&&!visSane(p.text))r.push("texte incohérent");
   // un mot très mal lu, ou un mot court qui n'existe pas en français (« dy », « ti »), suffit à douter
-  const bad=(p.ws||[]).filter(x=>{const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t))return false;
+  const bad=(p.ws||[]).filter((x,i,v)=>{if(/[-‐]$/.test(x.t)||i&&/[-‐]$/.test(v[i-1].t))return false; // moitié d'un mot coupé en fin de ligne
+    const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t))return false;
     if(x.c<60&&t.length>=2&&!/['’-]/.test(t)&&!/[^\p{L}\p{N}]/u.test(x.t))return true; // la ponctuation (… , ;) fait baisser la confiance sans que le mot soit faux
     return t.length<=2&&!SHORT.has(t.replace(/^[ldjmnstcq]['’]/,""))});
   if(bad.length&&!r.length)r.push("mot douteux : « "+bad.slice(0,3).map(x=>x.t).join(" », « ")+" »");
   return r;
 }
 // numéro de page : nombre isolé en haut près d'un bord (pas un numéro de chapitre centré), sinon en bas
+async function readPageNum(px,W,H,cols,wk){
+  const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0],lh=C.lh,L=C.lines[C.lines.length-1],f=Math.max(1,Math.round(lh/20));
+  const y0=Math.round(L.y1+0.3*lh),y1=Math.min(H,Math.round(y0+4.6*lh)),x0=Math.max(0,Math.round(C.Lf+C.bL*y0)),x1=Math.min(W,Math.round(C.R+C.bR*y0)),w=Math.floor((x1-x0)/f),h=Math.floor((y1-y0)/f);
+  if(h*f<0.8*lh||w*f<4*lh)return;
+  const n=normImg(px,W,H),mk=new Uint8Array(w*h),u=lh/f;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let m=1;for(let j=0;j<f;j++)for(let i=0;i<f;i++)m=Math.min(m,n[(y0+y*f+j)*W+x0+x*f+i]);if(m<0.62)mk[y*w+x]=1}
+  // le numéro : un petit groupe de signes isolé, proche du milieu de la colonne
+  const g=cc(mk,w,h,Math.max(1,Math.round(0.22*u)),1).filter(c=>{const cw=c.x1-c.x0+1,ch=c.y1-c.y0+1;return ch>=0.25*u&&ch<=0.95*u&&cw>=0.12*u&&cw<=2*u}).sort((a,b)=>Math.abs((a.x0+a.x1-w)/2)-Math.abs((b.x0+b.x1-w)/2));
+  const paper=c=>{let t=0,k=0;const e=Math.round(0.5*u);for(let y=c.y0-e;y<=c.y1+e;y++)for(let x=c.x0-e;x<=c.x1+e;x++){if(x>=c.x0-1&&x<=c.x1+1&&y>=c.y0-1&&y<=c.y1+1)continue;t++;if(x>=0&&y>=0&&x<w&&y<h&&n[(y0+y*f)*W+x0+x*f]>0.88)k++}return k>0.93*t}; // entouré de papier nu (pas un doigt ni un bord)
+  for(const c of g.filter(paper).slice(0,3)){
+    const m=Math.round(0.35*lh),X=x0+c.x0*f-m,Y=y0+c.y0*f-m,cw=(c.x1-c.x0+1)*f+2*m,ch=(c.y1-c.y0+1)*f+2*m,src=grayCanvas(n,W,H,X,Y,cw,ch,null),k=Math.max(1,Math.min(3,90/ch)),z=document.createElement("canvas");
+    z.width=Math.round(cw*k)+80;z.height=Math.round(ch*k)+40;const q=z.getContext("2d");q.fillStyle="#fff";q.fillRect(0,0,z.width,z.height);q.imageSmoothingQuality="high";q.drawImage(src,40,20,z.width-80,z.height-40);
+    for(const psm of[7,8]){const raw=[];try{await ocrRun(wk,z,psm,raw)}catch(e){continue}
+      const t=raw.flatMap(l=>l.ws).filter(w=>w.c>=70).map(w=>w.t).join("").replace(/[-–—.,\s]/g,"");if(/^\d{1,3}$/.test(t)){cols.pg=t;return}}
+  }
+}
 function pageNum(cols){
+  if(cols.pg)return cols.pg;
   let bas="";
   for(const L of[...(cols.raw||[]),...cols.flatMap(c=>c.lines)])for(const[i,w]of L.ws.entries()){
     if(!/^\d{1,4}$/.test(w.t)||w.c<60)continue;
@@ -456,21 +499,20 @@ function moveLines(lines,s,dx,dy){
   return lines;
 }
 async function ocrRun(wk,canvas,psm,raw){
-  await wk.setParameters({tessedit_pageseg_mode:String(psm)});
-  const {data}=await wk.recognize(canvas,{},{blocks:true,text:true});
+  const {data}=await ocrAt(wk,psm,canvas,{blocks:true,text:true});
   if(raw)raw.push(...ocrLines(data));
   return cleanLines(ocrLines(data));
 }
 // texte d'une autre page juste à côté de la colonne : cette marge n'est pas exploitable (reliure, page voisine)
 function crowded(C,raw,side){
   const lh=C.lh;
-  return raw.some(L=>{
-    const ws=L.ws.filter(w=>/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/.test(w.t));if(ws.length<2)return false;
+  return raw.filter(L=>{
+    const ws=L.ws.filter(w=>/\p{L}{3}/u.test(w.t)&&w.c>=60);if(!ws.length)return false;
     const x0=Math.min(...ws.map(w=>w.x0)),x1=Math.max(...ws.map(w=>w.x1)),yc=(L.y0+L.y1)/2;
-    if(yc<C.top||yc>C.bot)return false;
+    if(yc<C.top||yc>C.bot||L.y1-L.y0>2*lh)return false;
     const e=side>0?C.R+C.bR*yc:C.Lf+C.bL*yc;
     return side>0?x0>=e-0.3*lh&&x0<=e+3*lh&&x1>e+lh:x1<=e+0.3*lh&&x1>=e-3*lh&&x0<e-lh;
-  });
+  }).length>=4;
 }
 // 1) repérer la colonne de texte sur l'image réduite ; 2) relire la colonne seule, traits de marge effacés (ils gênent la lecture)
 async function analyze(px,W,H,wk,say){
@@ -485,7 +527,7 @@ async function analyze(px,W,H,wk,say){
   for(const C of cols.slice(0,2)){
     say("Lecture fine de la page…");
     const lh=C.lh,er=new Uint8Array(W*H);
-    for(const side of[1,-1])if(!crowded(C,raw,side))for(const m of marginMarks(n,px,W,H,C,side)){if(self.__mdbg)self.__mdbg.push(["ERASE",side,m.y0,m.y1,Math.round(m.x)]);for(const p of m.pts){const y=(p/W)|0,x=p-y*W;
+    for(const side of[1,-1])for(const m of marginMarks(n,px,W,H,C,side)){if(!m.dbl&&crowded(C,raw,side))continue;if(self.__mdbg)self.__mdbg.push(["ERASE",side,m.y0,m.y1,Math.round(m.x)]);for(const p of m.pts){const y=(p/W)|0,x=p-y*W;
       for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&yy<H&&xx>=0&&xx<W)er[yy*W+xx]=1}}}
     const yT=Math.max(0,Math.floor(C.top-1.5*lh)),yB=Math.min(H,Math.ceil(C.bot+1.5*lh)),xl=y=>C.Lf+C.bL*y-0.5*lh,xr=y=>C.R+C.bR*y+0.5*lh;
     const x0=Math.max(0,Math.floor(Math.min(xl(yT),xl(yB)))),x1=Math.min(W,Math.ceil(Math.max(xr(yT),xr(yB))));
@@ -497,9 +539,11 @@ async function analyze(px,W,H,wk,say){
   }
   for(const C of out){
     C.marks=[];
-    const mm=[1,-1].map(side=>crowded(C,raw,side)?[]:marginMarks(n,px,W,H,C,side)),dbl=mm.flat().some(m=>m.dbl); // annotations en double trait sur la page : un trait seul est alors un pli ou un bord
+    const mm=[1,-1].map(side=>{const m=marginMarks(n,px,W,H,C,side);return m.some(x=>!x.dbl)&&crowded(C,raw,side)?m.filter(x=>x.dbl):m}),dbl=mm.flat().some(m=>m.dbl);
+    if(dbl){const f=mm.map(v=>v.filter(m=>m.dbl).reduce((a,m)=>a+m.f,0)),mx=Math.max(...f);f.forEach((v,i)=>{if(v<0.5*mx)mm[i]=[]})} // on annote dans une seule marge : un signal bien plus faible en face est un reflet
+    // annotations en double trait sur la page : un trait seul est alors un pli ou un bord
     [1,-1].forEach((side,i)=>{const m=mm[i].filter(x=>x.dbl||!dbl);applyMargin(C,m,side);C.marks.push(...m.filter(x=>x.used))});
-    underMarks(n,W,H,C);hiMarks(px,n,W,C);
+    if(!dbl){underMarks(n,W,H,C);hiMarks(px,n,W,C)} // une page annotée en doubles traits ne l'est qu'ainsi : pas de faux soulignement (doigt, tiret, ombre)
   }
   out.raw=raw;
   return out;
@@ -581,25 +625,42 @@ async function rereadMarked(cv,cols,wk,say){
     if(best&&best.q>mc(L.ws)+4)L.ws.forEach((w,i)=>{const n=best.ws[i];if(n.c>=w.c-5&&n.t!==w.t){w.t0=w.t;w.t=n.t;w.c=n.c}else w.c=Math.max(w.c,Math.min(n.c,w.c+10))});
   }
 }
+// sens des lignes de texte : vrai si elles sont verticales (photo prise de côté). Vote de petits carrés : l'encre varie plus d'une ligne à l'autre que d'une lettre à l'autre
+function sideways(px,W,H){
+  const n=normImg(px,W,H),B=Math.round(Math.min(W,H)/7),v=[];
+  for(let y=0;y+B<=H;y+=B>>1)for(let x=0;x+B<=W;x+=B>>1){
+    const r=new Float32Array(B),c=new Float32Array(B);let t=0,k=0;
+    for(let j=0;j<B;j++)for(let i=0;i<B;i++){const d=n[(y+j)*W+x+i]<0.7?1:0;r[j]+=d;c[i]+=d;t+=d}
+    if(t<0.03*B*B||t>0.3*B*B)continue;
+    const vr=a=>{const m=t/B;return a.reduce((s,q)=>s+(q-m)**2,0)},a=vr(r),b=vr(c);v.push(b/(a+b));
+  }
+  return v.length>=4&&med(v)>0.5;
+}
+function turn(cv,q){const c=document.createElement("canvas"),o=q%2;c.width=o?cv.height:cv.width;c.height=o?cv.width:cv.height;const g=c.getContext("2d",{willReadFrequently:true});g.translate(c.width/2,c.height/2);g.rotate(q*Math.PI/2);g.drawImage(cv,-cv.width/2,-cv.height/2);g.setTransform(1,0,0,1,0,0);return c}
 async function readPhoto(file,say){
     const bmp=await createImageBitmap(file);
-    const sc=Math.min(1,2200/Math.max(bmp.width,bmp.height)),W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
+    const sc=Math.min(1,2200/Math.max(bmp.width,bmp.height));let W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
     let cv=document.createElement("canvas");cv.width=W;cv.height=H;
     const cx=cv.getContext("2d",{willReadFrequently:true});cx.drawImage(bmp,0,0,W,H);if(bmp.close)bmp.close();
-    let px=cx.getImageData(0,0,W,H).data;const wk=await getOcr();
-    // 1) repérage rapide sur une image réduite (pente et courbure des lignes), pour ne faire qu'UNE lecture fine ensuite
-    const q=Math.min(1,1100/Math.max(W,H)),qw=Math.round(W*q),qh=Math.round(H*q);
-    const geo=async c=>{const s=document.createElement("canvas");s.width=qw;s.height=qh;const g=s.getContext("2d",{willReadFrequently:true});g.drawImage(c,0,0,qw,qh);
-      const cs=await analyze(g.getImageData(0,0,qw,qh).data,qw,qh,wk,()=>{});const C=[...cs].sort((a,b)=>b.lines.length-a.lines.length)[0];
-      return C&&C.lines.length>=4?{...C,lh:C.lh/q,Lf:C.Lf/q,R:C.R/q,top:C.top/q,bot:C.bot/q,x0:C.x0/q,x1:C.x1/q}:null};
+    const wk=await getOcr();
+    // 1) repérage rapide sur une image réduite (sens, pente et courbure des lignes), pour ne faire qu'UNE lecture fine ensuite
+    const q=Math.min(1,1100/Math.max(W,H));
+    const small=c=>{const s=document.createElement("canvas");s.width=Math.round(c.width*q);s.height=Math.round(c.height*q);const g=s.getContext("2d",{willReadFrequently:true});g.drawImage(c,0,0,s.width,s.height);return[g.getImageData(0,0,s.width,s.height).data,s.width,s.height]};
+    const geo=async c=>{
+      const cs=await analyze(...small(c),wk,()=>{});const C=[...cs].sort((a,b)=>b.lines.length-a.lines.length)[0];if(!C||C.lines.length<4)return null;
+      const w=C.lines.flatMap(l=>l.ws).filter(w=>/\p{L}{3}/u.test(w.t));
+      return{...C,q:w.length?w.reduce((s,x)=>s+x.c,0)/w.length:0,lh:C.lh/q,Lf:C.Lf/q,R:C.R/q,top:C.top/q,bot:C.bot/q,x0:C.x0/q,x1:C.x1/q}};
     say("Repérage de la page…");
+    if(sideways(...small(cv)))cv=turn(cv,1);
     let G=await geo(cv);
+    if(!G||G.q<65){say("Photo à l'envers ? Je la retourne…");const c=turn(cv,2),g=await geo(c);if(g&&(!G||g.q>G.q+8)){cv=c;G=g}} // texte illisible : photo tête en bas
+    W=cv.width;H=cv.height;let px=cv.getContext("2d",{willReadFrequently:true}).getImageData(0,0,W,H).data;
     // 2) photo penchée : l'image est redressée d'après la pente des lignes
     const sk=G?-G.b:0;if(self.__mdbg)self.__mdbg.push(["SKEW",sk.toFixed(4),G?G.lines.length:0]);
     if(Math.abs(sk)>0.012){
       say("Redressement de la photo…");
       const c2=document.createElement("canvas");c2.width=W;c2.height=H;const g=c2.getContext("2d",{willReadFrequently:true});
-      g.fillStyle=edgeColor(px,W,H);g.fillRect(0,0,W,H);g.translate(W/2,H/2);g.rotate(-Math.atan(sk));g.drawImage(cv,-W/2,-H/2);
+      g.fillStyle=edgeColor(px,W,H);g.fillRect(0,0,W,H);g.translate(W/2,H/2);g.rotate(-Math.atan(sk));g.drawImage(cv,-W/2,-H/2);g.setTransform(1,0,0,1,0,0);
       cv=c2;px=g.getImageData(0,0,W,H).data;G=await geo(cv)||G;
     }
     // 3) page bombée (près de la reliure) : l'image est aplatie si la courbure est nette
@@ -609,20 +670,59 @@ async function readPhoto(file,say){
         cv=c3;px=dw;if(self.__mdbg){self.__mdbg.push(["DEWARP",dw.curv.toFixed(2)]);self.__dw=c3.toDataURL("image/jpeg",0.8)}}}
     // 4) lecture fine, une seule fois
     const cols=await analyze(px,W,H,wk,say);
+    cols.pg=pageNum(cols);cols.forEach(trimPage);
+    if(!cols.pg&&cols.length)await readPageNum(px,W,H,cols,wk);
     // 5) lignes marquées encore incertaines : relues seules, agrandies, et étirées en largeur (mots écrasés près de la reliure)
     await rereadMarked(cv,cols,wk,say);
     return{cv,W,H,cols};
+}
+// lectures en file, une à la fois ; la photo suivante est lue d'avance pendant la validation
+const photoR=new Map();let readChain=Promise.resolve();
+function photoRead(file){
+  let r=photoR.get(file);
+  if(!r){r=readChain.then(()=>readPhoto(file,m=>{if(ocrSay)ocrSay(m)})).then(R=>{R.page=pageNum(R.cols);return R});readChain=r.catch(()=>{});photoR.set(file,r)}
+  return r;
+}
+const glue=(a,b)=>/\p{L}[-‐]$/u.test(a)&&/^\p{Ll}/u.test(b)?a.slice(0,-1)+b:a+" "+b;
+// passages d'une photo, une fois réunies les annotations à cheval sur deux pages
+function passOf(R){
+  let ps=buildPassages(R.cols);
+  if(R.skip)ps=ps.filter(p=>!p.top);
+  const z=ps[ps.length-1];if(R.join&&z&&z.open){z.text=glue(z.text.trim(),R.join.text);z.ws=z.ws.concat(R.join.ws);z.pg=R.join.pg;z.suite=1}
+  return ps;
+}
+// le dernier passage s'arrête en plein milieu d'une phrase en bas de page, et le trait reprend en haut de la photo suivante : un seul passage
+async function joinNext(R,files,say){
+  const last=ps=>ps[ps.length-1],a=last(buildPassages(R.cols).filter(p=>!(R.skip&&p.top)));
+  if(!a||!a.open||!files.length)return;
+  say("Annotation à cheval : lecture de la page suivante…");
+  let N;try{N=await photoRead(files[0])}catch(e){return}
+  if(N.skip)return;
+  const p=+R.page||0,q=+N.page||0;if(p&&q&&q!==p+1)return; // pas la page d'après
+  const f=buildPassages(N.cols)[0];if(!f||!f.top)return;
+  if(p&&!q)N.page=String(p+1);else if(q&&!p&&q>1)R.page=String(q-1);
+  N.skip=1;let text=f.text.trim(),ws=f.ws,end=N.page;
+  if(f.open&&buildPassages(N.cols).length===1){ // page entière annotée : la suite peut encore continuer
+    N.skip=0;await joinNext(N,files.slice(1),say);N.skip=1;
+    if(N.join){text=glue(text,N.join.text);ws=ws.concat(N.join.ws);end=(N.join.pg||"").split("-").pop()||end}
+  }
+  R.join={text,ws,pg:R.page&&end?R.page+"-"+end:R.page||""};
 }
 async function scanPhoto(file,tid){
   if(scanBusy)return;scanBusy=true;
   const say=m=>{const st=$("#st");if(st)st.textContent=m};ocrSay=say;
   try{
     say("Analyse de la photo…");
-    const{cv,W,H,cols}=await readPhoto(file,say);
-    if(!cols.length)throw new Error("texte illisible. Reprends la photo plus nette, page à plat et bien éclairée.");
-    say("");
-    openReview({cv,W,H,cols,page:pageNum(cols)},tid);
+    const R=await photoRead(file);
+    if(!R.cols.length)throw new Error("texte illisible. Reprends la photo plus nette, page à plat et bien éclairée.");
+    if(+R.page<=photoPg&&photoQ.length+photoK===photoN&&photoN>1)R.page=R.join?R.page:"";
+    await joinNext(R,photoQ,say);photoPg=Math.max(photoPg,+R.page||0);
+    say("");photoR.delete(file);
+    if(R.skip&&!passOf(R).length){scanBusy=false;afterReview(0,"");return} // tout était la suite de la page précédente
+    openReview(R,tid);ocrSay=null;
+    if(photoQ.length)photoRead(photoQ[0]).catch(()=>{});
   }catch(e){
+    photoR.delete(file);
     if(photoQ.length){say("Photo "+photoK+" sur "+photoN+" illisible — suivante…");setTimeout(nextPhoto,1500)}
     else say("Échec : "+e.message);
   }
@@ -631,7 +731,7 @@ async function scanPhoto(file,tid){
 // écran de validation : photo avec lignes repérées (toucher pour ajouter/retirer) + passages modifiables
 const srcOpts=sel=>`<option value="">(aucune)</option>${db.sources.map(s=>`<option value="${s.id}"${s.id===sel?" selected":""}>${esc(s.title)}</option>`).join("")}<option value="__new">+ Nouvelle source…</option>`;
 function openReview(R,tid){
-  let ps=buildPassages(R.cols);
+  let ps=passOf(R);
   const lh=Math.max(...R.cols.map(C=>C.lh)),all=R.cols.flatMap(C=>C.lines);
   const vx0=Math.max(0,Math.min(...all.map(l=>l.x0))-2.2*lh),vx1=Math.min(R.W,Math.max(...all.map(l=>l.x1))+2.2*lh);
   const vy0=Math.max(0,Math.min(...all.map(l=>l.y0))-lh),vy1=Math.min(R.H,Math.max(...all.map(l=>l.y1))+lh);
@@ -672,7 +772,7 @@ function openReview(R,tid){
   const count=()=>{hint();const nb=d.querySelectorAll("#rvP input:checked").length,b=d.querySelector("#rvOk");b.textContent=nb?"Créer "+nb+" fiche"+(nb>1?"s":""):"Créer";b.disabled=!nb;d.querySelector("#rvH").textContent=(photoN>1?"Photo "+photoK+" sur "+photoN+" · ":"")+ps.length+" passage"+(ps.length>1?"s":"")+" repéré"+(ps.length>1?"s":"")};
   const list=()=>{
     const dbt=ps.map(pasDoubt),all=ps.length&&dbt.every(x=>x.length);
-    d.querySelector("#rvP").innerHTML=(all?'<p class="mu" style="color:#b3261e"><b>Lecture pas assez sûre</b> : aucun passage n’est coché. Reprends la photo plus nette (page à plat, bien éclairée), ou corrige les textes à la main puis coche-les.</p>':"")+(ps.length?ps.map((p,i)=>`<div class="card pas"><label class="chk"><input type="checkbox" data-i="${i}"${dbt[i].length?"":" checked"}><b>Passage ${i+1}</b></label>${dbt[i].length?`<p class="mu" style="margin:4px 0;color:#b3261e">Lecture douteuse (${dbt[i].join(", ")}) : corrige le texte, puis coche pour créer la fiche.</p>`:""}<textarea data-i="${i}" rows="4">${esc(p.text)}</textarea></div>`).join(""):'<p class="mu">Aucune marque repérée : touche les lignes à garder sur la photo.</p>');
+    d.querySelector("#rvP").innerHTML=(all?'<p class="mu" style="color:#b3261e"><b>Lecture pas assez sûre</b> : aucun passage n’est coché. Reprends la photo plus nette (page à plat, bien éclairée), ou corrige les textes à la main puis coche-les.</p>':"")+(ps.length?ps.map((p,i)=>`<div class="card pas"><label class="chk"><input type="checkbox" data-i="${i}"${dbt[i].length?"":" checked"}><b>Passage ${i+1}${p.pg?` · p. ${esc(p.pg)}`:""}</b></label>${p.suite?'<p class="mu" style="margin:4px 0">Annotation à cheval : la suite a été lue sur la page suivante et réunie ici.</p>':""}${dbt[i].length?`<p class="mu" style="margin:4px 0;color:#b3261e">Lecture douteuse (${dbt[i].join(", ")}) : corrige le texte, puis coche pour créer la fiche.</p>`:""}<textarea data-i="${i}" rows="4">${esc(p.text)}</textarea></div>`).join(""):'<p class="mu">Aucune marque repérée : touche les lignes à garder sur la photo.</p>');
     count();
   };
   draw();list();
@@ -680,8 +780,8 @@ function openReview(R,tid){
     const r=c.getBoundingClientRect(),x=vx0+(e.clientX-r.left)*vw/r.width,y=vy0+(e.clientY-r.top)*vh/r.height;
     let best=null,bd=1e9;
     for(const C of R.cols)for(const L of C.lines){if(x<L.x0-0.3*C.lh||x>L.x1+0.3*C.lh)continue;const dd=Math.abs(y-(baseY(L,x)-0.25*C.lh));if(dd<0.6*C.lh&&dd<bd){bd=dd;best=L}}
-    if(!best)return;const on=best.ws.some(w=>w.m);best.ws.forEach(w=>{w.m=on?0:1;w.g=on?null:"tap"});
-    ps=buildPassages(R.cols);draw();list();
+    if(!best)return;const on=best.ws.some(w=>w.m);best.ws.forEach(w=>{w.m=on?0:1;w.mp=0;w.g=on?null:"tap"});
+    ps=passOf(R);draw();list();
   };
   d.onchange=e=>{
     if(e.target.type==="checkbox")count();
@@ -690,17 +790,17 @@ function openReview(R,tid){
   };
   d.onclick=e=>{
     const b=e.target.closest("[data-r]");if(!b)return;
-    if(b.dataset.r==="close"){d.remove();document.body.style.overflow="";if(photoQ.length)toast("Import arrêté : "+photoQ.length+" photo"+(photoQ.length>1?"s":"")+" non traitée"+(photoQ.length>1?"s":"")+".");photoQ=[];photoN=0;if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b)}return}
+    if(b.dataset.r==="close"){d.remove();document.body.style.overflow="";if(photoQ.length)toast("Import arrêté : "+photoQ.length+" photo"+(photoQ.length>1?"s":"")+" non traitée"+(photoQ.length>1?"s":"")+".");photoQ=[];photoN=0;photoR.clear();if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b)}return}
     if(b.dataset.r==="book"){pickBook(id=>{d.querySelector("#rvS").innerHTML=srcOpts(id);d.querySelector("#rvSN").hidden=true;hint()});return}
     const t=d.querySelector("#rvT").value,pg=d.querySelector("#rvPg").value.trim();
     let sid=d.querySelector("#rvS").value;
     if(sid==="__new"){const nt=d.querySelector("#rvSN").value.trim();sid=nt?newSource({title:nt,kind:"Livre"}):""}
-    const texts=[...d.querySelectorAll("#rvP input:checked")].map(i=>d.querySelector(`textarea[data-i="${i.dataset.i}"]`).value.trim()).filter(Boolean);
+    const got=[...d.querySelectorAll("#rvP input:checked")].map(i=>({t:d.querySelector(`textarea[data-i="${i.dataset.i}"]`).value.trim(),pg:(ps[+i.dataset.i]||{}).pg||pg})).filter(x=>x.t),texts=got.map(x=>x.t);
     let dest=d.querySelector("#rvD").value,label="";
     if(dest==="__auto"){const pl=planPlace({text:texts.join(" "),src:sid});dest=commitPlace(pl);label=pl.label.replace(" (nouveau)","")}
     const f=findSub(dest);if(!f)return;
     if(!label)label=f.theme.name+" › "+f.sub.name;
-    texts.slice().reverse().forEach(tx=>f.sub.items.unshift(newItem({type:t,text:tx,src:sid,page:pg})));
+    got.slice().reverse().forEach(x=>f.sub.items.unshift(newItem({type:t,text:x.t,src:sid,page:x.pg})));
     lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);
     save();d.remove();document.body.style.overflow="";go("#/t/"+dest);
     afterReview(texts.length,label);
@@ -710,7 +810,7 @@ function openReview(R,tid){
 // après la création des fiches : proposer la page suivante (annoter un livre page après page)
 function afterReview(n,label){
   closeSheet();photoTot+=n;
-  if(photoQ.length){toast(photoTot+" fiche"+(photoTot>1?"s":"")+" créée"+(photoTot>1?"s":"")+" — photo suivante…",2500);nextPhoto();return}
+  if(photoQ.length){if(n)toast(photoTot+" fiche"+(photoTot>1?"s":"")+" créée"+(photoTot>1?"s":"")+" — photo suivante…",2500);nextPhoto();return}
   if(photoN>1){n=photoTot;photoN=0}
   if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b);toast(n+" annotation"+(n>1?"s":"")+" ajoutée"+(n>1?"s":"")+" à la fiche de lecture.",3500);return}
   const d=document.createElement("div");d.className="ov";d.id="sh";

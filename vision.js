@@ -82,8 +82,7 @@ function ocrVersions(c){
   return[G.k,M.k];
 }
 async function visLines(wk,img,psm){
-  await wk.setParameters({tessedit_pageseg_mode:psm||"11"});
-  let d;try{d=(await wk.recognize(img)).data||{}}finally{await wk.setParameters({tessedit_pageseg_mode:"3"})}
+  const d=(await ocrAt(wk,psm||"11",img)).data||{};
   const lines=[];
   for(const b of d.blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[]){
     const ws=(l.words||[]).filter(w=>w.text&&w.text.trim());if(!ws.length)continue;

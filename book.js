@@ -259,12 +259,11 @@ function pickBook(done){
 const EDIT_RE=/\b(gallimard|folio|poche|flammarion|seuil|points|pocket|albin michel|grasset|fayard|hachette|odile jacob|laffont|actes sud|puf|la decouverte|plon|denoel|perrin|tallandier|j'ai lu|editions?|collection|prix|preface|traduit|best-?seller)\b/;
 async function coverQuery(cv){
   const wk=await getOcr();
-  await wk.setParameters({tessedit_pageseg_mode:"11"});
   let ls=[];
-  try{
+  {
     for(const S of [1500,2400]){
       const sc=Math.min(1,S/Math.max(cv.width,cv.height)),c=document.createElement("canvas");c.width=Math.round(cv.width*sc);c.height=Math.round(cv.height*sc);c.getContext("2d").drawImage(cv,0,0,c.width,c.height);
-      const d=(await wk.recognize(c)).data||{},raw=d.lines&&d.lines.length?d.lines:(d.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines));
+      const d=(await ocrAt(wk,11,c)).data||{},raw=d.lines&&d.lines.length?d.lines:(d.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines));
       ls=raw.map(l=>{
         const ws=(l.words||[]).map(w=>({t:String(w.text).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,""),c:w.confidence,h:(w.bbox.y1-w.bbox.y0)/c.height,y:w.bbox.y0/c.height,y1:w.bbox.y1/c.height,x:w.bbox.x0/c.width,x1:w.bbox.x1/c.width})).filter(w=>w.c>=60&&/^(\p{L}[\p{L}\p{N}'’.-]*|\p{N}{2,4})$/u.test(w.t)&&(w.t.length>1||/^[àayôo]$/i.test(w.t)));
         return ws.length?{t:ws.map(w=>w.t).join(" "),n:ws.length,c:Math.min(...ws.map(w=>w.c)),x:Math.min(...ws.map(w=>w.x)),x1:Math.max(...ws.map(w=>w.x1)),h:med(ws.map(w=>w.h)),y:Math.min(...ws.map(w=>w.y)),y1:Math.max(...ws.map(w=>w.y1))}:null;
@@ -272,14 +271,13 @@ async function coverQuery(cv){
       if(ls.length>1||cv.width<=c.width)break;
     }
     // petites lignes (souvent l'auteur) : relues seules, agrandies, sur la photo d'origine
-    await wk.setParameters({tessedit_pageseg_mode:"7"});
     for(const l of ls.filter(l=>l.h<.035&&l.n<=6).slice(0,6)){
       const H=(l.y1-l.y)*cv.height,m=H*.6,x=Math.max(0,l.x*cv.width-m),y=Math.max(0,l.y*cv.height-m),w=Math.min(cv.width-x,(l.x1-l.x)*cv.width+2*m),h=Math.min(cv.height-y,H+2*m),k=H<38?Math.min(4,56/H):1,z=document.createElement("canvas");
       z.width=Math.round(w*k);z.height=Math.round(h*k);const g=z.getContext("2d");g.imageSmoothingQuality="high";g.drawImage(cv,x,y,w,h,0,0,z.width,z.height);
-      const d=(await wk.recognize(z)).data||{},ws=(d.words&&d.words.length?d.words:(d.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines.flatMap(l=>l.words)))).map(w=>({t:String(w.text).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,""),c:w.confidence})).filter(w=>w.t);
+      const d=(await ocrAt(wk,7,z)).data||{},ws=(d.words&&d.words.length?d.words:(d.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines.flatMap(l=>l.words)))).map(w=>({t:String(w.text).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,""),c:w.confidence})).filter(w=>w.t);
       if(ws.length===l.n&&Math.min(...ws.map(w=>w.c))>l.c-10)l.t=ws.map(w=>w.t).join(" ");
     }
-  }finally{await wk.setParameters({tessedit_pageseg_mode:"3"})}
+  }
   if(!ls.length)return{q:"",title:"",author:""};
   const plain=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/’/g,"'"),ok=ls.filter(l=>!EDIT_RE.test(plain(l.t)));
   const use=(ok.length?ok:ls).sort((a,b)=>a.y-b.y),big=use.reduce((m,l)=>l.h>m.h?l:m),bi=use.indexOf(big);
