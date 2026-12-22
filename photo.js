@@ -337,8 +337,8 @@ function trimPage(C){
   while(L.length>3&&!real(L[L.length-1])&&!num(L[L.length-1])&&!ENDS.test(L[L.length-1].ws.map(w=>w.t).join(" ")))L.pop();
   while(L.length>3&&!real(L[0]))L.shift();
   const let_=l=>l.ws.map(w=>w.t).join("").replace(/[^\p{L}]/gu,""),caps=l=>{const t=let_(l);return t.length>=3&&t.replace(/[^\p{Lu}]/gu,"").length>=0.6*t.length};
-  let k=0;while(k<Math.min(3,L.length-3)&&(caps(L[k])||/^[—–-]/.test(L[k].ws[0].t)&&/[—–-]$/.test(L[k].ws[L[k].ws.length-1].t)))k++;
-  if(k&&L[k].yc-L[k-1].yc>1.4*lh)L.splice(0,k);
+  // tout ce qui est au-dessus du premier grand vide, si ça commence en capitales ou par un tiret
+  if(L.length>4&&(caps(L[0])||/^[—–-]/.test(L[0].ws[0].t)))for(let k=1;k<=3;k++)if(L[k].yc-L[k-1].yc>1.4*lh){L.splice(0,k);break}
   const z=L[L.length-1];if(L.length>3&&/^[-–—\s]*\d{1,3}[-–—.\s]*$/.test(z.ws.map(w=>w.t).join(" "))&&z.yc-L[L.length-2].yc>1.4*lh)L.pop();
 }
 // soulignements sous la ligne de base
@@ -440,7 +440,7 @@ function buildPassages(cols){
     }
   }
   // « SI le vent » → « Si le vent » (2 capitales en début de phrase, suivies de minuscules)
-  return out.map(p=>({text:p.parts.join("").replace(/(^|[.!?…]\s+|\n)([A-ZÀ-Ý])([A-ZÀ-Ý])(?=\s+[a-zà-ÿ])/g,(m,a,b,c)=>a+b+c.toLowerCase()),lines:p.lines,ws:p.ws})).map(p=>{const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];
+  return out.map(p=>({text:p.parts.join("").replace(/(^|[\s«(])([dljnmtsc]|qu) (?=[aeiouyhéèêàâîôûœ]\p{L})/giu,"$1$2'").replace(/(^|[.!?…]\s+|\n)([A-ZÀ-Ý])([A-ZÀ-Ý])(?=\s+[a-zà-ÿ])/g,(m,a,b,c)=>a+b+c.toLowerCase()),lines:p.lines,ws:p.ws})).map(p=>{const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];
     p.top=!!C&&p.lines.has(C.lines[0]);p.open=!!C&&p.lines.has(C.lines[C.lines.length-1])&&!ENDS.test(p.text.trim());return p});
 }
 // passage douteux : trop de mots mal lus (confiance < 60) ou texte incohérent → décoché, à corriger ou à refaire
@@ -451,7 +451,7 @@ function pasDoubt(p){
   if(typeof visSane==="function"&&!visSane(p.text))r.push("texte incohérent");
   // un mot très mal lu, ou un mot court qui n'existe pas en français (« dy », « ti »), suffit à douter
   const bad=(p.ws||[]).filter((x,i,v)=>{if(/[-‐]$/.test(x.t)||i&&/[-‐]$/.test(v[i-1].t))return false; // moitié d'un mot coupé en fin de ligne
-    const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t))return false;
+    const t=x.t.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!t||/\d/.test(t)||/^([dljnmtsc]|qu)$/.test(t)&&v[i+1]&&/^[aeiouyhéèêàâîôûœ]/i.test(v[i+1].t))return false; // « d immigrés » : l'apostrophe est rétablie
     if(x.c<60&&t.length>=2&&!/['’-]/.test(t)&&!/[^\p{L}\p{N}]/u.test(x.t))return true; // la ponctuation (… , ;) fait baisser la confiance sans que le mot soit faux
     return t.length<=2&&!SHORT.has(t.replace(/^[ldjmnstcq]['’]/,""))});
   if(bad.length&&!r.length)r.push("mot douteux : « "+bad.slice(0,3).map(x=>x.t).join(" », « ")+" »");
