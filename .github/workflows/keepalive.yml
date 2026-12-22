@@ -1,8 +1,9 @@
-# Garde le projet Supabase gratuit éveillé (il se met en pause après ~7 jours sans requête)
+# Garde le projet Supabase gratuit éveillé : il faut quelques requêtes à la base PAR JOUR
+# (une tous les 3 jours n'a pas suffi : pause constatée le 19/12/2026)
 name: Supabase keepalive
 on:
   schedule:
-    - cron: "17 6 */3 * *"
+    - cron: "17 */4 * * *"
   workflow_dispatch:
 jobs:
   ping:
@@ -10,9 +11,12 @@ jobs:
     steps:
       - name: Requête légère à la base
         run: |
-          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
-            "https://vrmcvfliclozspfevnvm.supabase.co/rest/v1/rpc/get_share" \
-            -H "apikey: sb_publishable_zzRmXjSSlh15fKqUH3wEWQ_tndrqrXi" \
-            -H "Content-Type: application/json" -d '{"p_id":"keepalive"}')
-          echo "Réponse : $code"
-          test "$code" -lt 500
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 -X POST \
+              "https://vrmcvfliclozspfevnvm.supabase.co/rest/v1/rpc/get_share" \
+              -H "apikey: sb_publishable_zzRmXjSSlh15fKqUH3wEWQ_tndrqrXi" \
+              -H "Content-Type: application/json" -d "{\"p_id\":\"keepalive-$i\"}") || code=000
+            echo "Réponse $i : $code"
+            sleep 5
+          done
+          test "$code" = 200
