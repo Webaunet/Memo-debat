@@ -402,6 +402,13 @@ function hiMarks(px,n,W,C){
     if(t&&k/t>=0.4){wd.m=1;if(!wd.g)wd.g=L}}
 }
 // phrases complètes contenant au moins un mot marqué, regroupées en passages
+// petites fautes de lecture sûres : ponctuation parasite (pointe de crayon), apostrophe perdue, espaces des guillemets
+function tidy(t){
+  return t.replace(/(^|\s)(des|les|de|la|le|et|à|un|une|du|que|qui|en|au|aux|ou|ne|se|sa|son|ses|leur|leurs|pour|par|sur|dans) [!|.:;·•*'’] (?=\p{Ll})/gu,"$1$2 ")
+    .replace(/([?!…])\s*\.(?=\s|$)/g,"$1").replace(/(\p{L}{4,})\. (?=d['’]\p{L}|(?:de|du|des|qui|que) \p{Ll})/gu,"$1 ")
+    .replace(/(^|[\s«(])(n)(est|ont|a pas|avons|avez|avait|était)(?=\s)/g,(m,a,b,c)=>/^a pas/.test(c)?m:a+"n'"+c).replace(/(^|[\s«(])([Cc])est(?=\s)/g,"$1$2'est").replace(/(^|[\s«(])([Qq]u)(il|ils|on|un|une)(?=\s)/g,"$1$2'$3").replace(/(^|[\s«(])jai(?=\s)/g,"$1j'ai")
+    .replace(/îï|ïî/g,"ï").replace(/ûù|ùû/g,"û").replace(/êé/g,"ê").replace(/«\s*/g,"« ").replace(/\s*»/g," »").replace(/([\p{L}\p{N}»)])\s*([?!]+)/gu,"$1 $2").replace(/ {2,}/g," ");
+}
 function buildPassages(cols){
   const out=[];
   // une phrase dont seuls quelques mots sont en face du trait n'est gardée que si ce trait n'en couvre aucune autre mieux
@@ -440,7 +447,7 @@ function buildPassages(cols){
     }
   }
   // « SI le vent » → « Si le vent » (2 capitales en début de phrase, suivies de minuscules)
-  return out.map(p=>({text:p.parts.join("").replace(/(^|[\s«(])([dljnmtsc]|qu) (?=[aeiouyhéèêàâîôûœ]\p{L})/giu,"$1$2'").replace(/(^|[.!?…]\s+|\n)([A-ZÀ-Ý])([A-ZÀ-Ý])(?=\s+[a-zà-ÿ])/g,(m,a,b,c)=>a+b+c.toLowerCase()),lines:p.lines,ws:p.ws})).map(p=>{const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];
+  return out.map(p=>({text:tidy(p.parts.join("").replace(/(^|[\s«(])([dljnmtsc]|qu) (?=[aeiouyhéèêàâîôûœ]\p{L})/giu,"$1$2'").replace(/(^|[.!?…]\s+|\n)([A-ZÀ-Ý])([A-ZÀ-Ý])(?=\s+[a-zà-ÿ])/g,(m,a,b,c)=>a+b+c.toLowerCase())),lines:p.lines,ws:p.ws})).map(p=>{const C=[...cols].sort((a,b)=>b.lines.length-a.lines.length)[0];
     p.top=!!C&&p.lines.has(C.lines[0]);p.open=!!C&&p.lines.has(C.lines[C.lines.length-1])&&!ENDS.test(p.text.trim());return p});
 }
 // passage douteux : trop de mots mal lus (confiance < 60) ou texte incohérent → décoché, à corriger ou à refaire
@@ -904,7 +911,7 @@ function batchBar(){
       else if(confirm("Arrêter l'import ? Les photos déjà lues seront oubliées."))batchClear()}}
   const run=B.k<B.n,left=B.k?Math.max(1,Math.round(B.ms/B.k*(B.n-B.k)/60000)):0;
   d.innerHTML=run?`<div class="lt"><b>Photo ${Math.min(B.n,B.k+1)} sur ${B.n}</b><small>${pl(B.cards.length,"annotation")}${left?" · encore "+left+" min environ":""}</small><i><u style="width:${Math.round(100*B.k/B.n)}%"></u></i></div><button class="btn" data-l="stop">Arrêter</button>`
-    :`<div class="lt"><b>${pl(B.cards.length,"annotation")} à valider</b><small>${pl(B.n,"photo")} lue${B.n>1?"s":""}</small></div><button class="btn pri" data-l="open">Vérifier</button>`;
+    :`<div class="lt"><b>${B.cards.length||!B.miss.length?pl(B.cards.length,"annotation")+" à valider":pl(B.miss.length,"photo")+" à vérifier"}</b><small>${pl(B.n,"photo")} lue${B.n>1?"s":""}${B.miss.length?" · "+B.miss.length+" sans annotation":""}</small></div><button class="btn pri" data-l="open">Vérifier</button>`;
 }
 // écran unique de validation
 function openBatch(){
@@ -912,7 +919,7 @@ function openBatch(){
   if(L.book&&!db.sources.some(s=>s.id===L.book)){if(L.bk&&L.bk.title){db.sources.push(L.bk);save()}else L.book=""} // livre disparu entre-temps : remis, ou à choisir
   const lastT=lsGet("memoLastType")||"arg",bad=L.cards.filter(c=>c.d).length,d=document.createElement("div");d.id="rv";d.className="lotv";
   d.innerHTML=`<div class="in"><div class="bar"><button class="btn gh" data-r="close">Plus tard</button></div>
-<h1 class="ser">${pl(L.cards.length,"annotation")} · ${pl(L.n,"photo")}</h1>
+<h1 class="ser">${pl(L.cards.length,"annotation")} · ${pl(L.n,"photo")}</h1>${L.cards.some(c=>c.j)?'<p class="mu" style="margin:4px 0 0">Il y a moins d’annotations que de photos : celles à cheval sur deux pages sont réunies.</p>':""}
 <p class="mu">${bad?`<b style="color:#b3261e">${bad} à vérifier</b> (décochée${bad>1?"s":""}, un mot est douteux). `:""}Corrige si besoin, puis crée tout d'un coup.</p>
 <label class="lbl" for="btD">Classer dans</label><select id="btD"><option value="__auto">Automatique (déduit du contenu)</option>${allSubs().map(x=>`<option value="${x.sub.id}"${x.sub.id===L.tid?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select>
 <div class="g3"><div><label class="lbl" for="btT">Type</label><select id="btT">${TYPES.map(x=>`<option value="${x[0]}"${x[0]===lastT?" selected":""}>${x[1]}</option>`).join("")}</select></div><div><label class="lbl" for="btS">Source</label><select id="btS">${srcOpts(L.book||lsGet("memoLastSrcId")||"").replace(/<option value="__new">.*?<\/option>/,"")}</select></div></div>
@@ -922,7 +929,7 @@ ${c.d?`<p class="mu" style="margin:0;color:#b3261e">À vérifier (${esc(c.d)}) :
 <textarea rows="${Math.min(16,Math.max(3,Math.ceil(c.t.length/42)))}">${esc(c.t)}</textarea>
 ${c.imgs.length?`<details${c.d?" open":""}><summary>Voir la photo</summary>${c.imgs.map(u=>`<img src="${u}" alt="Extrait de la page" loading="lazy">`).join("")}</details>`:""}</div>`).join("")}</div>
 ${L.miss.length?`<h2 class="sec">Photos sans annotation (${L.miss.length})</h2>${L.miss.map((m,i)=>`<div class="card pas"><div class="row" style="align-items:center">${m.img?`<img src="${m.img}" alt="" style="width:64px;margin:0">`:""}<span class="mu" style="flex:1">Photo ${m.i+1} : ${esc(m.why)}</span><button class="btn" data-r="miss" data-i="${i}">Ouvrir</button></div></div>`).join("")}`:""}
-<button class="btn gh" data-r="drop" style="margin-top:12px">Abandonner cet import</button>
+<button class="btn gh" data-r="drop" style="margin-top:12px">Effacer ce qui reste</button>
 <div class="stick"><button class="btn pri" data-r="ok" id="btOk">Créer</button></div></div>`;
   document.body.append(d);document.body.style.overflow="hidden";
   const keep=()=>{d.querySelectorAll("#btP .pas").forEach(e=>{const c=L.cards[+e.dataset.i];c.t=e.querySelector("textarea").value;c.on=e.querySelector("input[type=checkbox]").checked?1:0;c.pg=e.querySelector(".bpg").value.trim()});batchSave()};
@@ -933,15 +940,20 @@ ${L.miss.length?`<h2 class="sec">Photos sans annotation (${L.miss.length})</h2>$
     const b=e.target.closest("[data-r]");if(!b)return;const r=b.dataset.r;
     if(r==="close"){keep();shut();return}
     if(r==="book"){pickBook(id=>{L.book=id;L.bk={...db.sources.find(s=>s.id===id)};d.querySelector("#btS").innerHTML=srcOpts(id).replace(/<option value="__new">.*?<\/option>/,"");b.textContent="Livre choisi : "+(L.bk.title||"");b.classList.remove("pri");batchSave()});return}
-    if(r==="drop"){if(confirm("Abandonner cet import ? Rien ne sera créé.")){shut();batchClear()}return}
+    if(r==="drop"){if(confirm("Effacer cet import en attente ? Les fiches déjà créées restent.")){shut();batchClear()}return}
     if(r==="miss"){keep();const m=L.miss.splice(+b.dataset.i,1)[0];batchSave();shut();photoBook=L.book;photoN=0;photoQ=[];scanPhoto(L.files[m.i],L.tid);return}
-    keep();const on=L.cards.filter(c=>c.on&&c.t.trim()),off=L.cards.length-on.length;if(!on.length)return;
-    if(off&&!confirm(pl(off,"annotation")+" non cochée"+(off>1?"s":"")+" ne ser"+(off>1?"ont":"a")+" pas créée"+(off>1?"s":"")+". Continuer ?"))return;
-    const t=d.querySelector("#btT").value,sid=d.querySelector("#btS").value,to=d.querySelector("#btD").value;let dest="";
-    for(const c of[...on].reverse()){dest=to==="__auto"?commitPlace(planPlace({text:c.t,src:sid})):to;const f=findSub(dest);if(f)f.sub.items.unshift(newItem({type:t,text:c.t.trim(),src:sid,page:c.pg}))}
-    lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);save();shut();const bk=L.book||sid;await batchClear();
+    keep();const on=L.cards.filter(c=>c.on&&c.t.trim());if(!on.length)return;
+    // sans numéro de page : gardée à sa place, juste après la dernière page connue (ou avant la suivante)
+    const num=c=>{const m=String(c.pg||"").match(/\d+/g);return m?+m[m.length-1]:0};
+    L.cards.forEach((c,i)=>{if(num(c)){delete c.near;return}const a=L.cards.slice(0,i).reverse().find(num),z=L.cards.slice(i+1).find(num);c.near=a?num(a)+.6+i/1000:z?+String(z.pg).match(/\d+/)[0]-.4+i/1000:undefined});
+    const t=d.querySelector("#btT").value,sid=d.querySelector("#btS").value,to=d.querySelector("#btD").value,all=on.map(c=>c.t).join(" ");let dest="";
+    for(const c of[...on].reverse()){dest=to==="__auto"?commitPlace(planPlace({text:c.t,all,src:sid})):to;const f=findSub(dest);if(f)f.sub.items.unshift(newItem({type:t,text:c.t.trim(),src:sid,page:c.pg,...(c.near?{near:c.near}:{})}))}
+    lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);save();shut();const bk=L.book||sid;
+    // rien ne se perd : ce qui n'est pas coché et les photos sans annotation restent en attente
+    L.cards=L.cards.filter(c=>!on.includes(c));const left=L.cards.length+L.miss.length;
+    if(left){batchBar();batchSave()}else await batchClear();
     if(bk){if(location.hash==="#/l/"+bk)route();else go("#/l/"+bk)}else go("#/t/"+dest);
-    toast(pl(on.length,"annotation")+" ajoutée"+(on.length>1?"s":"")+(bk?" à la fiche de lecture.":"."),4000);
+    toast(pl(on.length,"annotation")+" ajoutée"+(on.length>1?"s":"")+(bk?" à la fiche de lecture.":".")+(left?" Il en reste "+left+" à vérifier.":""),4500);
   };
 }
 // reprise d'un import interrompu

@@ -168,6 +168,12 @@ function themeFromSubjects(subs){
   for(const [n,re] of THEMES_FR)if(re.test(s))return n;
   return"";
 }
+// thème d'un livre sans sujets au catalogue : celui dont les mots reviennent le plus dans ses annotations
+function guessTheme(t){
+  t=String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();let best="",n=1;
+  for(const[th,re]of[["Politique",/\b(politi\w*|republi\w*|democra\w*|gouverne\w*|elections?|elus?|etat|municipa\w*|citoyen\w*|identitair\w*)\b/g],["Histoire",/\b(histor\w*|guerres?|revolution\w*|empires?|siecles?|roi|rois)\b/g],["Philosophie",/\b(philosoph\w*|ethique\w*|morale\w*|metaphys\w*|verite|raison|vertus?)\b/g],["Droit",/\b(droits?|juridi\w*|juges?|tribuna\w*|lois?|penal\w*)\b/g],["Psychologie",/\b(psycho\w*|cognit\w*|emotion\w*|inconscient\w*|cerveau)\b/g],["Écologie",/\b(ecolog\w*|climat\w*|environnement\w*|biodivers\w*|durables?)\b/g],["Économie",/\b(econom\w*|marches?|capital\w*|monnaie\w*|inflation|croissance)\b/g],["Religion",/\b(dieu|relig\w*|eglises?|foi|chretien\w*|islam\w*|bible)\b/g],["Sciences",/\b(scien\w*|physique|biolog\w*|mathemat\w*|experience\w*)\b/g]]){const k=(t.match(re)||[]).length;if(k>n){n=k;best=th}}
+  return best;
+}
 function bookSource(b){
   const t=(b.title||"").trim();if(!t)return"";
   const id="s_"+hash32(t);

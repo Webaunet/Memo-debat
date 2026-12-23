@@ -795,7 +795,7 @@ function printPage(id){
 }
 /* ===== Fiche de lecture : un livre, toutes ses annotations (fiches de la base commune), l'essentiel à retenir ===== */
 const bookItems=id=>allSubs().flatMap(x=>x.sub.items.filter(i=>i.src===id).map(i=>[i,x.sub.id,x.theme.name+" › "+x.sub.name]))
-  .sort((a,b)=>{const p=x=>{const m=String(x.page||"").match(/\d+/g);return m?+m[0]+(m[1]?.5:0):1e9};return p(a[0])-p(b[0])||String(a[0].t||"").localeCompare(String(b[0].t||""))});
+  .sort((a,b)=>{const p=x=>{const m=String(x.page||"").match(/\d+/g);return m?+m[0]+(m[1]?.5:0):x.near!=null?+x.near:1e9};return p(a[0])-p(b[0])||String(a[0].t||"").localeCompare(String(b[0].t||""))});
 const sumHash=items=>hash32(items.map(x=>x[0].text).join("\n"));
 // résumé local, sans IA : phrases qui concentrent les mots les plus présents dans l'ensemble des annotations
 function localSummary(items){
@@ -808,45 +808,98 @@ function localSummary(items){
   const kw=Object.entries(df).filter(([w,c])=>c>=2).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([w])=>w);
   return{pts:pts.map(s=>clip(s.t,320)),kw,by:"local"};
 }
+const passList=(items,max)=>{let t="";for(const x of items){const l="- "+(x[0].page?"(p. "+x[0].page+") ":"")+x[0].text.replace(/\s+/g," ")+"\n";if(t.length+l.length>max)break;t+=l}return t};
+const sumAsk=s=>`Voici les passages que j’ai annotés dans le livre « ${s.title} »${s.author?" de "+s.author:""}. Rédige en français un vrai résumé de MES annotations (pas du livre en général) : reformule avec tes mots, regroupe les idées, ne recopie pas les phrases. Présente les idées comme celles de l’auteur (« l’auteur estime que… »), sans les juger. N’ajoute aucune idée absente des passages. Le texte vient de photos : ignore les fautes de lecture et n’en reproduis aucune.`;
 async function aiSummary(s,items){
-  let txt="",i=0;for(const x of items){const l="- "+(x[0].page?"(p. "+x[0].page+") ":"")+x[0].text.replace(/\s+/g," ")+"\n";if(txt.length+l.length>24000)break;txt+=l;i++}
-  const prompt=`Voici les passages qu’une personne a annotés dans le livre « ${s.title} »${s.author?" de "+s.author:""}. Fais la synthèse de SES annotations (pas du livre en général) et réponds UNIQUEMENT par un objet JSON :
-- "essentiel" : 3 à 6 phrases courtes en français, ce qu’il faut retenir de ces passages, dans l’ordre logique
-- "these" : une phrase qui résume l’idée centrale
-- "mots_cles" : 3 à 6 mots-clés
-N’ajoute aucune idée absente des passages.
+  const o=parseJson(await geminiCall([{text:sumAsk(s)+`
+Réponds UNIQUEMENT par un objet JSON :
+- "these" : la thèse centrale, en une ou deux phrases
+- "resume" : le résumé rédigé, 2 ou 3 paragraphes séparés par une ligne vide, 150 à 250 mots
+- "idees" : 4 à 8 idées clés à retenir, une phrase courte chacune, avec la page entre parenthèses quand elle est connue
+- "mots_cles" : 4 à 6 mots-clés
 Passages :
-${txt}`;
-  const o=parseJson(await geminiCall([{text:prompt}],gKey(),gModel()));
-  const pts=[o.these,...(Array.isArray(o.essentiel)?o.essentiel:[])].filter(x=>typeof x==="string"&&x.trim()).map(x=>clip(x.trim(),320));
-  if(!pts.length)throw new Error("réponse vide");
-  return{pts,kw:(Array.isArray(o.mots_cles)?o.mots_cles:[]).slice(0,6).map(String),by:"gemini",these:!!o.these};
+${passList(items,60000)}`}],gKey(),gModel()));
+  const r={these:String(o.these||"").trim(),txt:String(o.resume||"").trim(),pts:(Array.isArray(o.idees)?o.idees:[]).map(x=>String(x).trim()).filter(Boolean).slice(0,10),kw:(Array.isArray(o.mots_cles)?o.mots_cles:[]).slice(0,6).map(String),by:"gemini"};
+  if(!r.txt&&!r.pts.length)throw new Error("réponse vide");return r;
+}
+// réponse de ChatGPT (ou autre) collée par l'utilisateur : titres THÈSE / RÉSUMÉ / IDÉES CLÉS / MOTS-CLÉS, sinon tout est pris comme résumé
+function readSummary(t){
+  const o={these:"",txt:"",pts:[],kw:[],by:"colle"};let cur="txt",buf={these:[],txt:[],pts:[],kw:[]};
+  for(let l of String(t).replace(/\r/g,"").split("\n")){
+    const c=l.replace(/[*#_`]/g,"").trim(),m=c.match(/^(th[èe]se(?: centrale)?|r[ée]sum[ée]|id[ée]es(?: cl[ée]s)?(?: [àa] retenir)?|mots[- ]cl[ée]s)\s*(?::\s*(.*))?$/i);
+    if(m){const k=m[1].toLowerCase();cur=/^th/.test(k)?"these":/^r/.test(k)?"txt":/^id/.test(k)?"pts":"kw";if(m[2])buf[cur].push(m[2]);continue}
+    buf[cur].push(c);
+  }
+  o.these=buf.these.join(" ").trim();o.txt=buf.txt.join("\n").replace(/\n{3,}/g,"\n\n").trim();
+  o.pts=buf.pts.map(x=>x.replace(/^\s*(?:[-–•]|\d+[.)])\s*/,"").trim()).filter(Boolean).slice(0,12);
+  o.kw=buf.kw.join(",").split(/[,;•·]/).map(x=>x.replace(/^[-–\s]+/,"").replace(/\.$/,"").trim()).filter(Boolean).slice(0,8);return o;
 }
 const sumBusy=new Set(),sumTried=new Set();
+const written=sm=>!!sm&&sm.by!=="local";
+function putSummary(id,r){const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s)return;s.sum={...r,h:sumHash(items),n:items.length,at:now()};s.u=now();save();if(location.hash==="#/l/"+id)readingPage(id)}
 async function makeSummary(id,force){
-  const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s||!items.length||sumBusy.has(id))return;
-  const h=sumHash(items);if(!force&&s.sum&&s.sum.h===h)return;
-  let r=null;
-  if(typeof gKey==="function"&&gKey()&&(force||!sumTried.has(id+h))){sumBusy.add(id);sumTried.add(id+h);if(location.hash==="#/l/"+id)readingPage(id);
-    try{r=await aiSummary(s,items)}catch(e){toast("Résumé par Gemini impossible ("+clip(e.message||"",40)+") : résumé local.",4000)}finally{sumBusy.delete(id)}}
-  if(!r)r=localSummary(items);
-  s.sum={...r,h,n:items.length,at:now()};save();if(location.hash==="#/l/"+id)readingPage(id);
+  const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s||!items.length||sumBusy.has(id)||!(typeof gKey==="function"&&gKey()))return;
+  const h=sumHash(items);if(!force&&(written(s.sum)&&s.sum.h===h||sumTried.has(id+h)))return;
+  sumBusy.add(id);sumTried.add(id+h);if(location.hash==="#/l/"+id)readingPage(id);let r=null,err="";
+  try{r=await aiSummary(s,items)}catch(e){err=clip(e.message||"",60)}finally{sumBusy.delete(id)}
+  if(r)putSummary(id,r);else{if(location.hash==="#/l/"+id)readingPage(id);toast("Résumé par Gemini impossible ("+err+").",4500)}
+}
+// sans clé : la question est copiée, l'utilisateur la colle dans ChatGPT puis rapporte la réponse
+function askSummary(id){
+  const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s||!items.length)return;closeSheet();
+  const q=sumAsk(s)+`
+Réponds exactement avec ces quatre titres :
+THÈSE : la thèse centrale, en une ou deux phrases
+RÉSUMÉ : 2 ou 3 paragraphes, 150 à 250 mots
+IDÉES CLÉS : 4 à 8 idées, une par ligne commençant par un tiret, avec la page entre parenthèses quand elle est connue
+MOTS-CLÉS : 4 à 6 mots séparés par des virgules
+
+Passages :
+${passList(items,60000)}`,d=document.createElement("div");d.className="ov";d.id="sh";
+  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Résumer avec ChatGPT"><div class="h"></div><h2 class="ct" style="margin:0">Résumer avec ChatGPT</h2>
+<button class="btn pri" data-o="go">1. Copier mes annotations et ouvrir ChatGPT</button><p class="mu" style="margin:0">Colle dans ChatGPT, envoie, puis copie toute sa réponse et reviens ici.</p>
+<label class="lbl" for="sumT">2. Colle sa réponse</label><textarea id="sumT" rows="6"></textarea><button class="btn pri" data-o="ok">3. Enregistrer le résumé</button><button class="btn gh" data-o="no">Fermer</button></div>`;
+  d.onclick=async e=>{
+    const b=e.target.closest("[data-o]");if(!b)return;
+    if(b.dataset.o==="no"){closeSheet();return}
+    if(b.dataset.o==="go"){try{await navigator.clipboard.writeText(q);toast("Annotations copiées.");window.open("https://chatgpt.com/","_blank","noopener")}catch(x){d.querySelector("#sumT").value=q;d.querySelector("#sumT").select();toast("Copie bloquée : copie ce texte à la main.",4500)}return}
+    const v=d.querySelector("#sumT").value.trim();if(v.length<60){toast("Colle d’abord la réponse de ChatGPT.");return}
+    if(v.startsWith(q.slice(0,60))){toast("C’est la question : colle plutôt la réponse.",4000);return}
+    closeSheet();putSummary(id,readSummary(v));toast("Résumé enregistré.");
+  };
+  document.body.append(d);
+}
+function sumBlock(id,s,items){
+  const sm=written(s.sum)?s.sum:null,stale=sm&&sm.h!==sumHash(items),key=typeof gKey==="function"&&gKey(),L=[];
+  if(!items.length)return'<div class="card"><p class="mu" style="margin:0">Photographie tes pages annotées, puis demande le résumé ici.</p></div>';
+  if(sumBusy.has(id))return'<div class="card"><p class="mu" style="margin:0">Résumé en cours de rédaction…</p></div>';
+  if(sm){
+    const old=sm.these===true; // ancien format : la thèse était la première idée
+    if(sm.these&&!old)L.push(`<p style="margin:0 0 10px;font-weight:600">${esc(sm.these)}</p>`);
+    if(sm.txt)L.push(sm.txt.split(/\n+/).filter(Boolean).map(p=>`<p style="margin:0 0 10px">${esc(p)}</p>`).join(""));
+    if(sm.pts&&sm.pts.length)L.push(`${sm.txt?'<h3 class="sec" style="margin:14px 0 8px">Idées clés</h3>':""}<ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px">${sm.pts.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>`);
+    if(sm.kw&&sm.kw.length)L.push(`<div class="chips" style="margin-top:12px">${sm.kw.map(w=>`<span class="chip sm">${esc(w)}</span>`).join("")}</div>`);
+    L.push(`<p class="mu" style="margin:12px 0 0;font-size:13px">Résumé rédigé par ${({gemini:"Gemini",claude:"Claude",colle:"ChatGPT"})[sm.by]||"une IA"} à partir de ${sm.n} annotation${sm.n>1?"s":""}${stale?" · <b>à mettre à jour</b> : tes annotations ont changé":""}</p>`);
+  }else L.push('<p class="mu" style="margin:0">Pas encore de résumé.</p>');
+  return`<div class="card">${L.join("")}</div>
+<div class="row noprint" style="gap:8px;flex-wrap:wrap;margin-top:8px">${key?`<button class="btn${sm&&!stale?"":" pri"}" data-a="readSum" data-r="${id}">${ic("edit",18)}${sm?"Refaire le résumé":"Rédiger le résumé"}</button>`:`<button class="btn${sm&&!stale?"":" pri"}" data-a="askSum" data-r="${id}">${ic("edit",18)}${sm?"Refaire":"Résumer"} avec ChatGPT</button>`}</div>
+${key?"":'<p class="mu noprint" style="font-size:13px;margin:8px 0 0">Pour un résumé en un appui, ajoute une clé Gemini gratuite dans Compte.</p>'}
+${sm?"":`<details class="card noprint" style="margin-top:8px"><summary>Passages clés (extraits, pas un résumé)</summary><ul style="margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:8px">${localSummary(items).pts.map(p=>`<li>${esc(p)}</li>`).join("")}</ul></details>`}`;
 }
 function readingPage(id){
   const s=db.sources.find(x=>x.id===id);if(!s)return go("#/s");
-  const items=bookItems(id),sm=s.sum,stale=sm&&sm.h!==sumHash(items),busy=sumBusy.has(id);
+  const items=bookItems(id);
   const cover=s.isbn?`<img src="https://covers.openlibrary.org/b/isbn/${esc(s.isbn)}-M.jpg?default=false" alt="" onerror="this.remove()" style="width:84px;border-radius:6px;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.15)">`:"";
   $("#app").innerHTML=`<div class="wrap"><div class="bar noprint"><a href="#/r/${id}" class="back">${ic("back")}Source</a><button class="btn gh" data-a="a4">${ic("print",18)}PDF</button></div>
 <div class="row" style="gap:14px;align-items:flex-start;margin-top:6px">${cover}<div class="sp"><p class="mu" style="margin:0;text-transform:uppercase;letter-spacing:.06em;font-size:12px">Fiche de lecture</p><h1 class="ser" style="margin:2px 0 0">${esc(s.title)}</h1><p class="mu" style="margin:4px 0 0">${esc([s.author,s.year].filter(Boolean).join(" · "))}</p></div></div>
 <button class="btn pri noprint" data-a="readAdd" data-r="${id}" style="margin-top:14px">${ic("cam",20)}Ajouter des pages annotées</button>
 <h2 class="sec" style="margin-top:18px">L’essentiel à retenir</h2>
-<div class="card">${busy?'<p class="mu" style="margin:0">Résumé en cours…</p>':!items.length?'<p class="mu" style="margin:0">Photographie tes pages annotées : le résumé de tes annotations apparaîtra ici.</p>':sm?`<ul style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px">${sm.pts.map((p,k)=>`<li${sm.these&&!k?' style="font-weight:600"':""}>${esc(p)}</li>`).join("")}</ul>${sm.kw&&sm.kw.length?`<div class="chips" style="margin-top:10px">${sm.kw.map(w=>`<span class="chip sm">${esc(w)}</span>`).join("")}</div>`:""}<p class="mu" style="margin:10px 0 0;font-size:13px">${sm.by==="gemini"?"Synthèse rédigée par Gemini à partir de tes annotations":"Extraits clés choisis automatiquement parmi tes annotations"} · ${sm.n} annotation${sm.n>1?"s":""}${stale?" · <b>à mettre à jour</b>":""}</p>`:'<p class="mu" style="margin:0">Résumé en préparation…</p>'}</div>
-${items.length?`<button class="btn gh noprint" data-a="readSum" data-r="${id}" style="align-self:flex-start;margin-top:8px">${ic("edit",18)}Refaire le résumé${typeof gKey==="function"&&gKey()?" (Gemini)":""}</button>`:""}
+${sumBlock(id,s,items)}
 <h2 class="sec" style="margin-top:18px">Mes annotations (${items.length})</h2>
 <div class="stack" style="margin-top:8px">${items.map(([i,h,lab])=>itemCard(i,h,(i.page?"p. "+i.page+" · ":"")+lab)).join("")||'<p class="mu">Aucune annotation pour l’instant.</p>'}</div>
-${items.length&&!(typeof gKey==="function"&&gKey())?'<p class="mu noprint" style="font-size:13px;margin-top:12px">Pour une vraie synthèse rédigée (et non des extraits), ajoute une clé Gemini gratuite dans Compte : seul le texte de tes annotations est envoyé à Google.</p>':""}</div>${tabs("s")}`;
+</div>${tabs("s")}`;
   hydrate();
-  if(items.length&&(!sm||stale)&&!busy)makeSummary(id);
+  makeSummary(id);
 }
 function trashPage(){
   const T=db.trash||[];
@@ -886,6 +939,10 @@ function suggestPlace(info,nameOnly){
 function planPlace(info){
   const h=info.hint&&info.hint.sub?info.hint:null,ht=h&&db.themes.find(x=>nm(x.name)===nm(h.theme||"À classer")),he=ht&&ht.subs.find(x=>nm(x.name)===nm(h.sub));
   if(he)return{sid:he.id,label:ht.name+" › "+he.name};
+  const bk=!h&&info.src&&db.sources.find(x=>x.id===info.src&&x.kind==="Livre");if(bk){ // un livre a son sujet à lui, ou celui où se trouvent déjà la plupart de ses fiches
+    const c=allSubs().map(x=>[x,x.sub.items.filter(i=>i.src===bk.id).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1])[0];if(c)return{sid:c[0].sub.id,label:c[0].theme.name+" › "+c[0].sub.name};
+    const sub=clip(bk.title.split(/\s+[:–—]\s+/)[0],60),theme=bk.cat||(typeof guessTheme==="function"&&guessTheme((info.all||info.text||"")+" "+bk.title))||"À classer",t=db.themes.find(x=>nm(x.name)===nm(theme)),e=t&&t.subs.find(x=>nm(x.name)===nm(sub));
+    return e?{sid:e.id,label:t.name+" › "+e.name}:{theme:t?t.name:theme,sub,label:theme+" › "+sub+" (nouveau)"}}
   const g=suggestPlace(info,!!h&&nm(h.sub)!=="en vrac");if(g)return{sid:g.sub.id,label:g.theme.name+" › "+g.sub.name};
   if(h){const th=h.theme||"À classer";return{theme:th,sub:h.sub,label:th+" › "+h.sub+" (nouveau)"}}
   const r=info.src&&db.sources.find(x=>x.id===info.src),theme=(r&&r.cat)||"À classer",sub=r&&r.kind==="Livre"?r.title:"En vrac";
@@ -1053,7 +1110,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="card row" href="#/x"><span class="sp"><b>Corbeille</b><br><span class="mu">Fiches supprimées, gardées 30 jours</span></span><span class="cnt">${(db.trash||[]).length}</span>${ic("chev",18)}</a>
 <div class="card"><b>Sauvegarde</b><p class="mu" style="margin:0">Un fichier de secours de toutes tes fiches.</p>
 <div class="row"><button class="btn sp" data-a="export">Exporter</button><button class="btn sp" data-a="import">Importer</button><input id="file" type="file" accept=".json" hidden></div></div>
-<p class="mu">Philomathie · mise à jour 21 (23/12)</p></div></div>${tabs("c")}`;
+<p class="mu">Philomathie · mise à jour 22 (23/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1165,6 +1222,7 @@ document.addEventListener("click",e=>{
   else if(a==="addRead")pickBook(id=>go("#/l/"+id));
   else if(a==="readAdd"){photoBook=b.dataset.r;pickPhoto("auto")}
   else if(a==="readSum")makeSummary(b.dataset.r,true);
+  else if(a==="askSum")askSummary(b.dataset.r);
   else if(a==="verNow"){const L=locate(iid);if(L){const t=new Date(),pad=x=>String(x).padStart(2,"0");L.it.verified=t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());L.it.u=now();save();fiche(sid,iid);toast("Date de vérification mise à jour.")}}
   else if(a==="trBack"){const x=(db.trash||[])[+tid];if(x){let f=findSub(x.sid);if(!f)f=findSub(commitPlace({theme:x.theme,sub:x.sub}));f.sub.items.unshift(x.it);db.trash.splice(+tid,1);save();trashPage();toast("Restaurée dans « "+f.sub.name+" ».")}}
   else if(a==="trDel"){const x=(db.trash||[])[+tid];if(x&&confirm("Supprimer définitivement cette fiche ? Impossible d’annuler.")){dropImgs(x.it.imgs||[]);db.trash.splice(+tid,1);save();trashPage()}}
