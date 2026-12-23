@@ -825,7 +825,7 @@ function openReview(R,tid){
     if(dest==="__auto"){const pl=planPlace({text:texts.join(" "),src:sid});dest=commitPlace(pl);label=pl.label.replace(" (nouveau)","")}
     const f=findSub(dest);if(!f)return;
     if(!label)label=f.theme.name+" › "+f.sub.name;
-    got.slice().reverse().forEach(x=>f.sub.items.unshift(newItem({type:t,text:x.t,src:sid,page:x.pg})));
+    const T0=Date.now();got.map((x,i)=>[x,i]).reverse().forEach(([x,i])=>f.sub.items.unshift(newItem({type:t,text:x.t,src:sid,page:x.pg,t:new Date(T0+i).toISOString()})));
     lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);
     save();d.remove();document.body.style.overflow="";go("#/t/"+dest);
     afterReview(texts.length,label);
@@ -947,7 +947,8 @@ ${L.miss.length?`<h2 class="sec">Photos sans annotation (${L.miss.length})</h2>$
     const num=c=>{const m=String(c.pg||"").match(/\d+/g);return m?+m[m.length-1]:0};
     L.cards.forEach((c,i)=>{if(num(c)){delete c.near;return}const a=L.cards.slice(0,i).reverse().find(num),z=L.cards.slice(i+1).find(num);c.near=a?num(a)+.6+i/1000:z?+String(z.pg).match(/\d+/)[0]-.4+i/1000:undefined});
     const t=d.querySelector("#btT").value,sid=d.querySelector("#btS").value,to=d.querySelector("#btD").value,all=on.map(c=>c.t).join(" ");let dest="";
-    for(const c of[...on].reverse()){dest=to==="__auto"?commitPlace(planPlace({text:c.t,all,src:sid})):to;const f=findSub(dest);if(f)f.sub.items.unshift(newItem({type:t,text:c.t.trim(),src:sid,page:c.pg,...(c.near?{near:c.near}:{})}))}
+    const T0=Date.now(); // dates croissantes dans l'ordre du livre : deux annotations d'une même page restent dans l'ordre
+    for(const c of[...on].reverse()){dest=to==="__auto"?commitPlace(planPlace({text:c.t,all,src:sid})):to;const f=findSub(dest);if(f)f.sub.items.unshift(newItem({type:t,text:c.t.trim(),src:sid,page:c.pg,t:new Date(T0+on.indexOf(c)).toISOString(),...(c.near?{near:c.near}:{})}))}
     lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);save();shut();const bk=L.book||sid;
     // rien ne se perd : ce qui n'est pas coché et les photos sans annotation restent en attente
     L.cards=L.cards.filter(c=>!on.includes(c));const left=L.cards.length+L.miss.length;
