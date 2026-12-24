@@ -100,7 +100,7 @@ body:has(>.ov){overflow:hidden}
 .kt{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:10px;background:var(--tint);color:var(--pr)}
 .shelf{display:flex;gap:16px;margin:4px calc(-1*var(--e)) 0;padding:6px var(--e) 14px;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding-left:var(--e)}
 .shelf::-webkit-scrollbar{display:none}
-.vol{display:block;flex:none;width:106px;scroll-snap-align:start}
+.vol{position:relative;display:block;flex:none;width:106px;scroll-snap-align:start}
 .vol>small{display:block;margin-top:9px;font-size:13px;line-height:1.35;color:var(--mu)}
 .vol:active .cv{transform:translateY(1px)}
 .cv.add{display:grid;place-items:center;background:none;border:1.5px dashed var(--ln2);border-radius:5px;color:var(--pr);box-shadow:none}.cv.add::before{display:none}
@@ -386,6 +386,35 @@ body.dkbody{background:#0F1A2B}
   #lot{left:calc(var(--rail) + 12px);bottom:20px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ----- sélection ----- */
+.hda{display:flex;gap:18px}
+.subr{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:44px}.subr .sub{margin:0}
+#selT{position:fixed;top:0;left:0;right:0;z-index:8;display:flex;align-items:center;gap:6px;min-height:calc(var(--bar) + 2px);padding:0 calc(var(--e) - 8px) 0 calc(var(--e) - 14px);background:var(--pr);color:var(--on)}
+#selT b{flex:1;min-width:0;font-weight:600;font-size:16.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#selT .ib,#selT .lnk{color:inherit}#selT .lnk{padding:0 8px;font-weight:600}#selT button:active{background:rgba(255,255,255,.16)}#selT :focus-visible{outline-color:#fff}
+#selB{z-index:8}#selB .dg{color:var(--rd)}#selB .dg:disabled{color:var(--ln2)}#selB>div{max-width:420px}
+.selx{opacity:.36;pointer-events:none}
+[data-k]{-webkit-user-drag:none}
+@media(pointer:coarse){[data-k]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}}
+body[data-sel=it] .it[data-k]::after,body[data-sel=tr] .it[data-k]::after,body[data-sel=org] .toc[data-k]::after,body[data-sel=org] .thn[data-k]::after,body[data-sel=src] .li[data-k]::after,body[data-sel=src] .vol[data-k] .cv::after{content:"";flex:none;width:25px;height:25px;border:2px solid #868A94;border-radius:50%;background:var(--sf)}
+body[data-sel] .sel::after,body[data-sel] .vol.sel .cv::after{border-color:var(--pr)!important;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.500 4.500 4.500L19 7.500'/%3E%3C/svg%3E") center/17px no-repeat var(--pr)!important}
+body[data-sel] .dk .sel::after{border-color:var(--hl)!important;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231A2230' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.500 4.500 4.500L19 7.500'/%3E%3C/svg%3E") center/17px no-repeat var(--hl)!important}
+body[data-sel] .it[data-k]::after{position:absolute;top:15px;right:var(--e)}
+body[data-sel] .it.solo[data-k]::after{top:1px}
+body[data-sel] .vol[data-k] .cv::after{position:absolute;z-index:2;bottom:8px;right:8px;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+body[data-sel=src] .vol.sel::after{content:none}
+body[data-sel=it] .star,body[data-sel=org] .toc b,body[data-sel=org] .thn svg,body[data-sel=src] .li[data-k] .val{display:none}
+body[data-sel=tr] .it[data-k] .btn{visibility:hidden}
+body[data-sel=org] .toc::after{align-self:center}
+.it.sel,.li.sel{background-color:rgba(31,58,95,.08)}
+.dk .it.sel{background-color:rgba(247,217,76,.12)}
+.toc.sel,.thn.sel{background-color:rgba(31,58,95,.08);box-shadow:-12px 0 0 rgba(31,58,95,.08),12px 0 0 rgba(31,58,95,.08)}
+.vol.sel .cv{outline:3px solid var(--pr);outline-offset:2px}
+.chip.sel{background:var(--pr);border-color:var(--pr);color:#fff}
+.dkbody #st{background:#F4EFE3;color:#1A2230}.dkbody #st button{color:#1F3A5F}
+.dkbody #selT{background:var(--hl);color:#1A2230}.dkbody #selB{background:#17253A;border-color:#26364D}.dkbody #selB button{color:#F4EFE3}
+@media(min-width:1000px){#selT{left:var(--rail)}.dkbody #selT{left:0}}
 
 /* ----- impression ----- */
 @page{margin:16mm 15mm}

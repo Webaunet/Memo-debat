@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <div id="app"></div>
@@ -31,6 +31,9 @@ const TYPES=[
 const KINDS=["Livre","Article","Podcast","Vidéo","Site","Graphique","Autre"];
 /* Icônes : Lucide, © Lucide Icons and Contributors, licence ISC (https://lucide.dev/license) */
 const ICONS={
+sel:'<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
+staroff:'<path d="m10.344 4.688 1.181-2.393a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.237 3.152"/><path d="m17.945 17.945.43 2.505a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a8 8 0 0 0 .4-.099"/><path d="m2 2 20 20"/>',
+restore:'<path d="M12 13v8"/><path d="M20 8v11a2 2 0 0 1-2 2h-2"/><path d="M4 8v11a2 2 0 0 0 2 2h2"/><path d="m9 16 3-3 3 3"/><rect x="2" y="3" width="20" height="5" rx="1"/>',
 home:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
 lib:'<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
 book:'<path d="M12 5v16"/><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/>',
@@ -129,7 +132,15 @@ const nItems=s=>subItems(s).length;
 const nStar=s=>subItems(s).filter(x=>x[0].star).length;
 // corbeille : fiches supprimées gardées 30 jours (avec leurs images), restaurables
 function unAlso(sid){allSubs().forEach(x=>x.sub.items.forEach(i=>{if((i.also||[]).includes(sid))i.also=i.also.filter(y=>y!==sid)}))}
-function toTrash(it,f){db.trash=db.trash||[];db.trash.unshift({it,sid:f.sub.id,sub:f.sub.name,theme:f.theme.name,at:now()})}
+function toTrash(it,f,src){db.trash=db.trash||[];db.trash.unshift({it,sid:f.sub.id,sub:f.sub.name,theme:f.theme.name,at:now(),...(src?{src}:{})})}
+function untrash(xs){ // le sujet et le livre sont recréés s'ils ont disparu
+  xs.slice().reverse().forEach(x=>{
+    const f=findSub(x.sid)||findSub(commitPlace({theme:x.theme,sub:x.sub}));
+    if(x.src){const c=db.sources.find(s=>s.id===x.src.id);if(!c)db.sources.push(x.src);else if(!c.sum&&x.src.sum)c.sum=x.src.sum}
+    x.it.u=now();f.sub.items.unshift(x.it);
+  });
+  db.trash=db.trash.filter(x=>!xs.includes(x));
+}
 function purgeTrash(){const lim=Date.now()-30*864e5,old=(db.trash||[]).filter(x=>new Date(x.at).getTime()<lim);if(!old.length)return;dropImgs(old.flatMap(x=>x.it.imgs||[]));db.trash=db.trash.filter(x=>!old.includes(x));save()}
 const safeUrl=u=>/^https?:\/\//i.test(u||"")?u:"";
 // fiabilité d'une source (pastille), fiche à revérifier (date de vérification trop ancienne), minutage
@@ -307,6 +318,13 @@ async function stopShare(f){
   await sb("/rest/v1/shares?id=eq."+encodeURIComponent(f.sub.share.id),{method:"DELETE",token:tk});
   delete f.sub.share;f.sub.u=now();save();
 }
+// sujet supprimé : son lien est fermé tout de suite, ou à la prochaine synchro
+async function unshare(ids=[]){
+  let q=[];try{q=JSON.parse(lsGet("memo_unshare")||"[]")}catch(e){}
+  const put=()=>{if(q.length)lsSet("memo_unshare",JSON.stringify(q));else try{localStorage.removeItem("memo_unshare")}catch(e){}};
+  q=[...new Set([...q,...ids])];put();if(!auth)return;
+  for(const id of q.slice()){try{await sb("/rest/v1/shares?id=eq."+encodeURIComponent(id),{method:"DELETE",token:await token()});q=q.filter(x=>x!==id);put()}catch(e){break}}
+}
 // après une modification : les sujets partagés dont le contenu a changé sont republiés (connecté et en ligne)
 let shT=0;
 function queueShares(){if(!auth)return;clearTimeout(shT);shT=setTimeout(async()=>{
@@ -446,16 +464,18 @@ function hasData(d){return!!d&&Array.isArray(d.themes)&&(d.themes.some(t=>t.subs
 function mergeDb(a,b){
   const o={v:2,updated:now(),themes:[],sources:[]},pick=(x,y)=>!x?y:!y?x:((y.u||"")>(x.u||"")?y:x),srcs=new Map();
   [...(a.sources||[]),...(b.sources||[])].forEach(s=>srcs.set(s.id,pick(srcs.get(s.id),s)));o.sources=[...srcs.values()];
+  const tr=new Map();[...(a.trash||[]),...(b.trash||[])].forEach(x=>{const y=tr.get(x.it.id);if(!y||x.at>y.at)tr.set(x.it.id,x)});
+  const gone=it=>{const x=tr.get(it.id);if(!x)return false;if(x.at>(it.u||""))return true;tr.delete(it.id);return false};
   const th=new Map();
   for(const t of[...a.themes,...b.themes]){
     let T=th.get(t.id);if(!T){T={id:t.id,name:t.name,u:t.u,subs:[]};th.set(t.id,T)}else if((t.u||"")>(T.u||"")){T.name=t.name;T.u=t.u}
     for(const s of t.subs){
       let S=T.subs.find(x=>x.id===s.id);if(!S){S={id:s.id,name:s.name,u:s.u,share:s.share,items:[]};T.subs.push(S)}else{if((s.u||"")>(S.u||"")){S.name=s.name;S.u=s.u}S.share=S.share||s.share}
-      for(const it of s.items){const i=S.items.findIndex(x=>x.id===it.id);if(i<0)S.items.push(it);else S.items[i]=pick(S.items[i],it)}
+      for(const it of s.items){if(gone(it))continue;const i=S.items.findIndex(x=>x.id===it.id);if(i<0)S.items.push(it);else S.items[i]=pick(S.items[i],it)}
     }
   }
   th.forEach(T=>T.subs.forEach(S=>S.items.sort((x,y)=>(y.t||"")<(x.t||"")?-1:1)));
-  o.themes=[...th.values()];return o;
+  o.themes=[...th.values()];o.trash=[...tr.values()].sort((x,y)=>y.at<x.at?-1:1);return o;
 }
 function queuePush(){if(!auth)return;syncState="dirty";updSync();clearTimeout(pushT);pushT=setTimeout(()=>syncNow(),1500)}
 async function syncNow(manual){
@@ -475,12 +495,12 @@ async function syncNow(manual){
       else if(rt>lt){db=rd;db.updated=remote.updated_at;lsSet("memo",JSON.stringify(db));rerender()}
       else if(lt>rt)await push();
     }
-    meta={synced:true,last:now()};lsSet("memoSync",JSON.stringify(meta));syncState="ok";flushImages();
+    meta={synced:true,last:now()};lsSet("memoSync",JSON.stringify(meta));syncState="ok";flushImages();if(lsGet("memo_unshare"))unshare();
   }catch(e){syncState=!navigator.onLine?"offline":e.net?"unreach":"err";syncMsg=(e.net||e.status?"":"Erreur interne : ")+e.message;if(!auth)syncState="off";try{console.error("synchro",e)}catch(x){}}
   finally{syncBusy=false;updSync();if(syncAgain){syncAgain=false;queuePush()}}
 }
 function rerender(){
-  if($("#sh")||$("#bk")||$("#dq")||$("#rv")||/^#\/[er]\//.test(location.hash))return;
+  if(sel||$("#sh")||$("#bk")||$("#dq")||$("#rv")||/^#\/[er]\//.test(location.hash))return;
   const q=$("#q"),on=q&&document.activeElement===q;keepQ=!!(q&&q.value);redraw();if(on&&$("#q")){$("#q").focus()}
 }
 function syncLabel(){return{off:"Non connecté",busy:"Synchronisation…",dirty:"À synchroniser",ok:"Synchronisé",offline:"Hors ligne",unreach:"Serveur injoignable",err:"Erreur de synchro"}[syncState]||""}
@@ -514,6 +534,8 @@ function tabs(on,sid="",wide){
 }
 const tbar=(href,label,acts="",title="")=>`<header class="tbar noprint"><a href="${href}" class="back">${ic("back",22)}<span>${esc(label)}</span></a><span class="tt" aria-hidden="true">${esc(title)}</span><span class="tb-a">${acts}</span></header>`;
 const rbar=(title,acts="")=>`<div class="rbar"><h1 class="ser">${title}</h1>${acts}</div>`; // page d'un onglet : pas de retour, le titre seul
+const selLnk=g=>`<button class="lnk noprint" data-a="selOn" data-g="${g}">Sélectionner</button>`;
+const subRow=(t,g)=>`<div class="subr"><p class="sub">${t}</p>${g?selLnk(g):""}</div>`;
 const moreBtn=(a,attr="")=>`<button class="ib" data-a="${a}" ${attr} aria-label="Plus d’actions">${ic("more",22)}</button>`;
 const voidBox=(h,p,b="")=>`<div class="void">${OWL(64)}<h2>${h}</h2><p>${p}</p>${b}</div>`;
 function badge(c){return`<span class="ty" style="${tc(c)}">${typeOf(c)[1]}</span>`}
@@ -523,7 +545,7 @@ function srcLine(it){const s=srcOf(it),p=pageLabel(it);return s||p?`<div class="
 const tagLine=it=>it.tags&&it.tags.length?`<div class="tg">${it.tags.map(t=>`<span>#${esc(t)}</span>`).join("")}</div>`:"";
 // o.page : dans la fiche d'un livre, le numéro de page remplace l'œuvre ; o.type : type le plus fréquent, inutile à répéter
 function itemCard(it,sid,label,T,o={}){
-  return`<a class="it" style="${tc(it.type)}" href="#/f/${sid}/${it.id}"${o.page?` data-p="${esc(it.page)}"`:""}><div class="top">${o.page?`<span class="pg${it.page?"":" mu"}">${esc(pageLabel(it))||"p. ?"}</span>`:""}${o.type===it.type?"":badge(it.type)}${label?`<span class="wh">${esc(label)}</span>`:""}${revBadge(it)}${starBtn(it,sid)}</div>
+  return`<a class="it" data-k="it:${it.id}" style="${tc(it.type)}" href="#/f/${sid}/${it.id}"${o.page?` data-p="${esc(it.page)}"`:""}><div class="top">${o.page?`<span class="pg${it.page?"":" mu"}">${esc(pageLabel(it))||"p. ?"}</span>`:""}${o.type===it.type?"":badge(it.type)}${label?`<span class="wh">${esc(label)}</span>`:""}${revBadge(it)}${starBtn(it,sid)}</div>
 <p class="txt">${T&&T.length?hl(it.text||it.url,T):esc(it.text||it.url)}</p>${imgsHTML(it)}${o.page?"":srcLine(it)}${tagLine(it)}</a>`;
 }
 // couverture : celle d'Open Library si elle existe, sinon une couverture « maison » (titre, auteur, encre choisie par le titre)
@@ -536,7 +558,7 @@ function bookCover(s,c=""){
 const KIC={Article:"news",Podcast:"pod","Vidéo":"play",Site:"web",Graphique:"chart",Autre:"doc"};
 const srcThumb=s=>s.kind==="Livre"?bookCover(s,"xs"):`<span class="kt">${ic(KIC[s.kind]||"doc",21)}</span>`;
 const byline=(s,k)=>[s.author,s.year,k&&s.kind!=="Autre"?s.kind.toLowerCase():""].filter(Boolean).join(", ");
-const tocRow=(h,n,c,x="")=>`<a class="toc ${x}" href="${h}"><span>${esc(n)}</span><i></i><b>${c}</b></a>`;
+const tocRow=(h,n,c,x="",k="")=>`<a class="toc ${x}" href="${h}"${k?` data-k="${k}"`:""}><span>${esc(n)}</span><i></i><b>${c}</b></a>`;
 
 /* ===== Fenêtres : menu d'actions, saisie, confirmation (à la place de celles du navigateur) ===== */
 function sheetBox(id,label,html){const d=document.createElement("div");d.className="ov noprint";d.id=id;d.innerHTML=`<div class="sheet" role="dialog" aria-label="${esc(label)}"><div class="h"></div>${html}</div>`;return d}
@@ -546,21 +568,21 @@ function menu(title,rows){
   d.addEventListener("click",e=>{if(e.target===d||e.target.closest(".rows>*"))closeSheet()},true);
   document.body.append(d);
 }
-function ask({title,text="",ok="Valider",danger,input,value="",ph=""}){
+function ask({title,text="",ok="Valider",danger,input,value="",ph="",alt=""}){
   return new Promise(done=>{
     const old=$("#dq");if(old)old.remove();
     const d=document.createElement("div");d.className="ov noprint";d.id="dq";
-    d.innerHTML=`<div class="sheet" role="${input?"dialog":"alertdialog"}" aria-label="${esc(title)}"><div class="h"></div><form><h2 class="ct">${esc(title)}</h2>${text?`<p class="mu" style="font-size:15px">${esc(text)}</p>`:""}${input?`<input id="dqI" aria-label="${esc(input)}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="done">`:""}<div class="acts"><button type="button" class="btn" data-q="0">Annuler</button><button class="btn pri${danger?" dg":""}" data-q="1">${esc(ok)}</button></div></form></div>`;
+    d.innerHTML=`<div class="sheet" role="${input?"dialog":"alertdialog"}" aria-label="${esc(title)}"><div class="h"></div><form><h2 class="ct">${esc(title)}</h2>${text?`<p class="mu" style="font-size:15px">${esc(text)}</p>`:""}${input?`<input id="dqI" aria-label="${esc(input)}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="done">`:""}${alt?`<button class="btn pri${danger?" dg":""}" data-q="1">${esc(ok)}</button><button type="button" class="btn" data-q="2">${esc(alt)}</button><button type="button" class="btn gh" data-q="0">Annuler</button>`:`<div class="acts"><button type="button" class="btn" data-q="0">Annuler</button><button class="btn pri${danger?" dg":""}" data-q="1">${esc(ok)}</button></div>`}</form></div>`;
     const i=d.querySelector("#dqI"),end=v=>{d.remove();done(v)};
-    d.onclick=e=>{if(e.target===d||e.target.closest("[data-q='0']"))end(null)};
+    d.onclick=e=>{if(e.target===d||e.target.closest("[data-q='0']"))end(null);else if(e.target.closest("[data-q='2']"))end("alt")};
     d.querySelector("form").onsubmit=e=>{e.preventDefault();if(!i)end(true);else if(i.value.trim())end(i.value.trim());else i.focus()};
     document.body.append(d);if(i){i.focus();i.select()}
   });
 }
 // bouton ou geste Retour d'Android, touche Échap : ferment la fenêtre ouverte au lieu de quitter la page
-const LAY="body>.ov,body>#rv,body>.lb",watchers=new Map();
+const LAY="body>.ov,body>#rv,body>.lb,body>#selT",watchers=new Map();
 const shutBtn=l=>{const s=l.querySelector(".sheet");if(!s||!/^(sh|bk)$/.test(l.id)||s.querySelector(".shx"))return;const b=document.createElement("button");b.type="button";b.className="ib shx";b.setAttribute("aria-label","Fermer");b.innerHTML=ic("x",22);b.onclick=e=>{e.stopPropagation();const no=l.querySelector("[data-o=no]");(no||l).click()};s.prepend(b)};
-const shutLayer=l=>{const c=l.id==="rv"?l.querySelector("[data-r=close]"):l;if(c)c.click()};
+const shutLayer=l=>{const c=l.id==="rv"?l.querySelector("[data-r=close]"):l.id==="selT"?l.querySelector("[data-z=x]"):l;if(c)c.click()};
 function armLayer(l){
   if(!window.CloseWatcher)return;
   try{const w=new CloseWatcher();watchers.set(l,w);w.onclose=()=>{watchers.delete(l);shutLayer(l);setTimeout(()=>{if(l.isConnected&&!watchers.has(l))armLayer(l)},0)}}catch(e){}
@@ -629,10 +651,10 @@ function readsBlock(){
   return`<section aria-label="Mes lectures"><div class="hd"><h2>Mes lectures</h2>${L.length>3?'<a class="lnk" href="#/s">Tout voir</a>':""}</div>
 <div class="shelf">${L.slice(0,10).map(([s,n])=>volume(s,n)).join("")}<button class="vol" data-a="addRead"><span class="cv add">${ic("plus",26)}</span><small>Ajouter un livre</small></button></div></section>`;
 }
-const volume=(s,n)=>`<a class="vol" href="#/l/${s.id}" aria-label="${esc(s.title+(s.author?", "+s.author:"")+", "+nb(n,"annotation"))}">${bookCover(s)}<small>${n?nb(n,"annotation"):"À annoter"}</small></a>`;
+const volume=(s,n)=>`<a class="vol" data-k="src:${s.id}" href="#/l/${s.id}" aria-label="${esc(s.title+(s.author?", "+s.author:"")+", "+nb(n,"annotation"))}">${bookCover(s)}<small>${n?nb(n,"annotation"):"À annoter"}</small></a>`;
 function themesBlock(){
-  return`<section aria-label="Mes sujets"><div class="hd" style="margin-top:18px"><h2>Mes sujets</h2><button class="lnk" data-a="addTheme">Nouveau thème</button></div>
-${db.themes.filter(t=>t.subs.length||nm(t.name)!=="a classer").map(t=>`<div class="th"><a class="thn" href="#/h/${t.id}">${esc(t.name)}${ic("chev",19)}</a>${t.subs.slice(0,t.subs.length>7?6:7).map(s=>tocRow("#/t/"+s.id,s.name,nItems(s))).join("")||`<button class="lnk" data-a="addSub" data-t="${t.id}">Ajouter un premier sujet</button>`}${t.subs.length>7?`<a class="lnk" href="#/h/${t.id}">${t.subs.length-6} autres sujets</a>`:""}</div>`).join("")||'<p class="mu">Range tes fiches par thème : par exemple « Écologie », puis un sujet à l’intérieur.</p>'}</section>`;
+  return`<section aria-label="Mes sujets"><div class="hd" style="margin-top:18px"><h2>Mes sujets</h2><span class="hda">${allSubs().length?selLnk("org"):""}<button class="lnk" data-a="addTheme">Nouveau thème</button></span></div>
+${db.themes.filter(t=>t.subs.length||nm(t.name)!=="a classer").map(t=>`<div class="th"><a class="thn" data-k="th:${t.id}" href="#/h/${t.id}">${esc(t.name)}${ic("chev",19)}</a>${t.subs.slice(0,t.subs.length>7?6:7).map(s=>tocRow("#/t/"+s.id,s.name,nItems(s),"","sb:"+s.id)).join("")||`<button class="lnk" data-a="addSub" data-t="${t.id}">Ajouter un premier sujet</button>`}${t.subs.length>7?`<a class="lnk" href="#/h/${t.id}">${t.subs.length-6} autres sujets</a>`:""}</div>`).join("")||'<p class="mu">Range tes fiches par thème : par exemple « Écologie », puis un sujet à l’intérieur.</p>'}</section>`;
 }
 // une annotation à relire, la même toute la journée
 function dailyBlock(){
@@ -649,7 +671,7 @@ ${fresh?`<div class="hello">${OWL(92)}<h2>Tes lectures et tes arguments, toujour
 :`<div class="srch">${ic("search",21)}<input id="q" type="search" placeholder="Chercher une fiche" aria-label="Rechercher" enterkeyhint="search"><button class="mic" data-a="micq" aria-label="Recherche vocale">${ic("mic",21)}</button></div>
 <div id="res" class="flow"></div>
 <div id="main">${readsBlock()}${themesBlock()}${dailyBlock()}
-${tags.length?`<div class="hd"><h2>Étiquettes</h2></div><div class="chips">${tags.slice(0,14).map(t=>`<button class="chip sm" data-a="tag" data-t="${esc(t)}">#${esc(t)}</button>`).join("")}</div>`:""}</div>`}
+${tags.length?`<div class="hd"><h2>Étiquettes</h2>${selLnk("tag")}</div><div class="chips">${tags.slice(0,14).map(t=>`<button class="chip sm" data-a="tag" data-t="${esc(t)}" data-k="tag:${esc(t)}">#${esc(t)}</button>`).join("")}</div>`:""}</div>`}
 </div>${tabs("h")}`;
   updSync();const q=$("#q");if(!q)return;
   q.oninput=()=>{
@@ -659,7 +681,7 @@ ${tags.length?`<div class="hd"><h2>Étiquettes</h2></div><div class="chips">${ta
     $("#main").style.display="none";
     const r=search(v),T=hlToks(v);
     navCtx={name:"Résultats",ids:r.map(x=>[x[1],x[0].id])};
-    $("#res").innerHTML=r.length?`<p class="mu" style="margin:14px 0 0" role="status">${nb(r.length,"fiche")}${r.partial?" contenant au moins un des mots":""}</p>`+r.slice(0,80).map(x=>itemCard(x[0],x[1],x[2],T)).join("")+(r.length>80?'<p class="mu" style="padding:18px 0">Seules les 80 premières sont affichées. Ajoute un mot pour préciser.</p>':""):voidBox("Rien trouvé","Essaie un seul mot, ou le début du mot.");
+    $("#res").innerHTML=r.length?`<div class="subr"><p class="mu" role="status">${nb(r.length,"fiche")}${r.partial?" contenant au moins un des mots":""}</p>${selLnk("it")}</div>`+r.slice(0,80).map(x=>itemCard(x[0],x[1],x[2],T)).join("")+(r.length>80?'<p class="mu" style="padding:18px 0">Seules les 80 premières sont affichées. Ajoute un mot pour préciser.</p>':""):voidBox("Rien trouvé","Essaie un seul mot, ou le début du mot.");
   };
   const kq=keepQ?lastQ:"";keepQ=false;if(kq){q.value=kq;q.oninput()}
 }
@@ -668,8 +690,8 @@ function themePage(id){
   const n=t.subs.reduce((k,s)=>k+nItems(s),0);
   $("#app").innerHTML=`<div class="wrap">
 ${tbar("#/","Accueil",moreBtn("themeMenu",`data-t="${id}"`),t.name)}
-<h1 class="ser">${esc(t.name)}</h1>${t.subs.length?`<p class="sub">${nb(t.subs.length,"sujet")}, ${nb(n,"fiche")}</p>
-<div style="margin-top:18px">${t.subs.map(s=>tocRow("#/t/"+s.id,s.name,nItems(s),"big")).join("")}</div>
+<h1 class="ser">${esc(t.name)}</h1>${t.subs.length?`${subRow(nb(t.subs.length,"sujet")+", "+nb(n,"fiche"),"org")}
+<div style="margin-top:8px">${t.subs.map(s=>tocRow("#/t/"+s.id,s.name,nItems(s),"big","sb:"+s.id)).join("")}</div>
 <button class="btn" data-a="addSub" data-t="${id}" style="margin-top:20px">${ic("plus",19)}Nouveau sujet</button>`
 :voidBox("Aucun sujet","Ajoutes-en un pour y ranger des fiches.",`<button class="btn pri" data-a="addSub" data-t="${id}">Nouveau sujet</button>`)}
 </div>${tabs("h")}`;
@@ -685,24 +707,26 @@ function subPage(id){
   const chip=(k,l,n,c)=>`<button class="chip ${flt===k?"on":""}" data-a="flt" data-f="${k}" aria-pressed="${flt===k}"${c?` style="${tc(c)}"`:""}>${c?"<u></u>":""}${l}<b>${n}</b></button>`;
   $("#app").innerHTML=`<div class="wrap">
 ${tbar("#/h/"+theme.id,theme.name,moreBtn("subMenu",`data-s="${id}"`),sub.name)}
-<h1 class="ser">${esc(sub.name)}</h1><p class="sub">${pairs.length?nb(pairs.length,"fiche")+(nS?`, dont ${nS} en antisèche`:""):"Aucune fiche"}</p>
-${pairs.length?`${nS?`<a href="#/a/${id}" class="btn hl" style="margin-top:16px">${ic("star",19)}Ouvrir l’antisèche</a>`:""}
+<h1 class="ser">${esc(sub.name)}</h1>${subRow(pairs.length?nb(pairs.length,"fiche")+(nS?`, dont ${nS} en antisèche`:""):"Aucune fiche",pairs.length?"it":"")}
+${pairs.length?`${nS?`<a href="#/a/${id}" class="btn hl" style="margin-top:8px">${ic("star",19)}Ouvrir l’antisèche</a>`:""}
 ${types.length>1||nS||nR?`<div class="chips scroll" style="margin-top:16px">${chip("all","Tout",pairs.length)}${nS?chip("star","Antisèche",nS):""}${nR?chip("rev","À revérifier",nR):""}${types.length>1?types.map(c=>chip(c,typeOf(c)[1],pairs.filter(x=>x[0].type===c).length,c)).join(""):""}</div>`:""}
 <div class="flow">${items.map(([i,h])=>itemCard(i,h,h!==id?"Aussi dans ce sujet":"")).join("")}</div>`
 :voidBox("Rien ici pour le moment","Écris un argument, photographie une page ou colle un lien.",`<button class="btn pri" data-a="sheet" data-s="${id}">${ic("plus",20)}Ajouter une fiche</button>`)}
 </div>${tabs("h",id)}`;
 }
 let slideD=0;
+// retour vers la liste d'où l'on vient : livre, source, résultats de recherche, sinon le sujet
+function backOf(sid){const f=findSub(sid);for(const d of[1,2]){const pv=trail[cur-d];if(!pv)break;if(/^#\/f\//.test(pv.h))continue;const ps=/^#\/[lr]\//.test(pv.h)&&db.sources.find(x=>x.id===pv.h.split("/")[2]);if(ps)return[pv.h,shortT(ps)];if(pv.h==="#/"&&pv.q)return["#/","Résultats"];break}return["#/t/"+sid,f?f.sub.name:"Retour"]}
 function fiche(sid,iid){
   let f=findSub(sid),it=f&&f.sub.items.find(x=>x.id===iid);
   if(!it){const L=locate(iid);if(!L)return redir(f?"#/t/"+sid:"#/");f=L;it=L.it;sid=L.sub.id}
   const also=(it.also||[]).map(findSub).filter(Boolean),lk=linksOf(it),at=`data-s="${sid}" data-i="${iid}"`;
   const s=srcOf(it),same=s?allSubs().reduce((n,x)=>n+x.sub.items.filter(i=>i.src===s.id&&i.id!==it.id).length,0):0;
   const nv=navOf(sid,iid),many=nv&&nv.n>1,sl=slideD>0?"slide-n":slideD<0?"slide-p":"";slideD=0;
-  const pv=trail[cur-1]||{h:""},ps=/^#\/[lr]\//.test(pv.h)&&db.sources.find(x=>x.id===pv.h.split("/")[2]),bk=ps?[pv.h,shortT(ps)]:pv.h==="#/"&&pv.q?["#/","Résultats"]:["#/t/"+sid,f.sub.name]; // retour vers la liste d'où l'on vient
+  const bk=backOf(sid);
   const pl=pageLabel(it),row=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
   $("#app").innerHTML=`<div class="wrap">
-${tbar(bk[0],bk[1],`${many?`<span class="pos" aria-live="polite">${nv.k+1} sur ${nv.n}</span>`:""}${moreBtn("ficheMenu",at)}`)}
+${tbar(bk[0],bk[1],`${many?`<span class="pos" aria-live="polite">${nv.k+1} sur ${nv.n}</span>`:""}<button class="ib" data-a="delItem" ${at} aria-label="Supprimer la fiche">${ic("trash",20)}</button>${moreBtn("ficheMenu",at)}`)}
 <article class="${sl}">
 <div class="mark" style="${tc(it.type)}"><div class="top">${badge(it.type)}${revBadge(it)}</div>${bigTxt(it.text||it.url).replace('class="big"',`class="big${String(it.text).length>260?" l":""}"`)}</div>
 ${media(it.url,tsec(it.page))}${jumpBtn(it)}
@@ -823,10 +847,10 @@ function readSummary(t){
 }
 const sumBusy=new Set(),sumTried=new Set();
 const written=sm=>!!sm&&sm.by!=="local";
-function putSummary(id,r){const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s)return;s.sum={...r,h:sumHash(items),n:items.length,at:now()};s.u=now();save();if(location.hash==="#/l/"+id)readingPage(id)}
+function putSummary(id,r){const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s)return;delete s.nosum;s.sum={...r,h:sumHash(items),n:items.length,at:now()};s.u=now();save();if(location.hash==="#/l/"+id)readingPage(id)}
 async function makeSummary(id,force){
   const s=db.sources.find(x=>x.id===id),items=bookItems(id);if(!s||!items.length||sumBusy.has(id)||!(typeof gKey==="function"&&gKey()))return;
-  const h=sumHash(items);if(!force&&(written(s.sum)&&s.sum.h===h||sumTried.has(id+h)))return;
+  const h=sumHash(items);if(!force&&(s.nosum||written(s.sum)&&s.sum.h===h||sumTried.has(id+h)))return;
   sumBusy.add(id);sumTried.add(id+h);if(location.hash==="#/l/"+id)readingPage(id);let r=null,err="";
   try{r=await aiSummary(s,items)}catch(e){err=cut(e.message||"",60)}finally{sumBusy.delete(id)}
   if(r)putSummary(id,r);else{if(location.hash==="#/l/"+id)readingPage(id);toast("Résumé par Gemini impossible ("+err+").",4500)}
@@ -890,35 +914,144 @@ function readingPage(id){
 <div class="bkh">${bookCover(s,"lg")}<div class="sp"><h1 class="ser">${esc(splitT(s.title)[0])}</h1>${splitT(s.title)[1]?`<p class="st">${esc(splitT(s.title)[1])}</p>`:""}<p class="sub">${esc(byline(s))}</p>${items.length?`<p class="sub" style="margin-top:4px">${nb(items.length,"annotation")}${P.length?`, p. ${p0}${p1>p0?" à "+p1:""}`:""}</p>`:""}</div></div>
 <button class="btn pri fw noprint" data-a="readAdd" data-r="${id}">${ic("cam",20)}Photographier des pages</button>
 ${sumBlock(id,s,items)}
-${items.length?`<div class="hd"><h2>Mes annotations</h2></div><p class="mu">Rangées dans <a href="#/t/${at}" style="color:var(--pr)">${esc(lab)}</a> <button class="pgr noprint" data-a="moveBook" data-r="${id}" style="font-size:14px;margin-left:6px">Déplacer</button></p>
+${items.length?`<div class="hd"><h2>Mes annotations</h2>${selLnk("it")}</div><p class="mu">Rangées dans <a href="#/t/${at}" style="color:var(--pr)">${esc(lab)}</a> <button class="pgr noprint" data-a="moveBook" data-r="${id}" style="font-size:14px;margin-left:6px">Déplacer</button></p>
 <div class="flow">${items.map(([i,h,l])=>itemCard(i,h,h===at?"":l,null,{page:1,type:ty})).join("")}</div>`
 :voidBox("Aucune annotation pour l’instant","Prends en photo les pages où tu as tracé un trait dans la marge : les passages arrivent ici, dans l’ordre du livre.")}
 </div>${tabs("s")}`;
   hydrate();
   makeSummary(id);
 }
-// range toutes les annotations d'un livre dans un autre sujet (créé au besoin)
-function moveBook(id){
-  const s=db.sources.find(x=>x.id===id),its=bookItems(id);if(!s||!its.length)return;
-  const cur=findSub(its[0][1]),vrac=nm(cur.sub.name)==="en vrac";
-  const d=sheetBox("sh","Ranger les annotations",`<h2 class="ct">Ranger les annotations</h2><p class="mu">Thème et sujet sont créés s’ils n’existent pas encore.</p>
-<form><label class="lbl" for="mvT" style="margin-top:0">Thème</label><input id="mvT" list="mvL" value="${esc(cur.theme.name)}" autocomplete="off"><datalist id="mvL">${db.themes.map(t=>`<option value="${esc(t.name)}">`).join("")}</datalist>
-<label class="lbl" for="mvS">Sujet</label><input id="mvS" list="mvM" value="${esc(vrac?cut(splitT(s.title)[0],60):cur.sub.name)}" autocomplete="off"><datalist id="mvM">${allSubs().map(x=>`<option value="${esc(x.sub.name)}">`).join("")}</datalist>
-<button class="btn pri fw" style="margin-top:20px">Déplacer ${its.length>1?"les "+its.length+" annotations":"l’annotation"}</button></form>`);
-  d.onclick=e=>{if(e.target===d)closeSheet()};
-  d.querySelector("form").onsubmit=e=>{
-    e.preventDefault();const theme=$("#mvT").value.trim(),sub=$("#mvS").value.trim();if(!theme||!sub){toast("Donne un thème et un sujet.");return}
-    const to=findSub(commitPlace({theme,sub}));
-    bookItems(id).reverse().forEach(([i,h])=>{const f=findSub(h);if(!f||f.sub===to.sub)return;f.sub.items=f.sub.items.filter(x=>x!==i);i.also=(i.also||[]).filter(x=>x!==to.sub.id);i.u=now();to.sub.items.unshift(i)});
-    save();closeSheet();readingPage(id);toast("Rangées dans "+to.theme.name+" › "+to.sub.name+".");
+/* ===== Supprimer et déplacer : tout passe par ici, avec « Annuler » ===== */
+// l'état d'avant est gardé le temps du message ; il est remis si rien d'autre n'a changé depuis
+function undoable(fn,msg,after){
+  const snap=JSON.stringify({themes:db.themes,sources:db.sources,trash:db.trash||[]});fn();save();const at=db.updated;
+  if(after)after();else redraw();
+  toast(typeof msg==="function"?msg():msg,9000,["Annuler",()=>{
+    if(db.updated!==at){toast("Trop tard pour annuler. Les fiches supprimées sont dans Compte › Corbeille.",5000);return}
+    Object.assign(db,JSON.parse(snap));save();redraw();toast("C’est annulé.",1800);
+  }]);
+}
+// fiches : à la corbeille ; dans un sujet où elle n'est qu'« aussi », une fiche en est seulement retirée
+function dropIt(ids,after){
+  const m=location.hash.match(/^#\/t\/(.+)$/),here=m&&m[1],L=ids.map(locate).filter(Boolean),out=L.filter(x=>here&&x.sub.id!==here),gone=L.filter(x=>!out.includes(x));if(!L.length)return;
+  undoable(()=>{
+    out.forEach(x=>{x.it.also=(x.it.also||[]).filter(s=>s!==here);x.it.u=now()});
+    gone.slice().reverse().forEach(x=>toTrash(x.it,x));
+    gone.forEach(x=>{x.sub.items=x.sub.items.filter(i=>i!==x.it)});
+  },[gone.length&&nb(gone.length,"fiche supprimée","fiches supprimées"),out.length&&nb(out.length,"fiche retirée de ce sujet","fiches retirées de ce sujet")].filter(Boolean).join(", ")+".",after);
+}
+// thèmes et sujets : leurs fiches vont à la corbeille
+async function dropOrg(T,S,after){
+  const th=db.themes.filter(t=>T.includes(t.id)),su=allSubs().filter(x=>S.includes(x.sub.id)&&!T.includes(x.theme.id));if(!th.length&&!su.length)return;
+  const all=[...th.flatMap(t=>t.subs.map(s=>({theme:t,sub:s}))),...su],n=all.reduce((k,x)=>k+x.sub.items.length,0),sh=all.filter(x=>x.sub.share).map(x=>x.sub.share.id),one=th.length+su.length===1;
+  const name=one?"« "+(th[0]||su[0].sub).name+" »":[th.length&&nb(th.length,"thème"),su.length&&nb(su.length,"sujet")].filter(Boolean).join(" et ");
+  if((n||sh.length)&&!await ask({title:"Supprimer "+name+" ?",text:[n&&(n>1?(one?"Ses ":"Leurs ")+n+" fiches vont":(one?"Sa":"Leur")+" fiche va")+" à la corbeille pendant 30 jours.",sh.length&&"Le lien de partage cesse de fonctionner."].filter(Boolean).join(" "),ok:"Supprimer",danger:1}))return;
+  all.forEach(x=>{delete x.sub.share});
+  undoable(()=>{
+    all.forEach(x=>{x.sub.items.slice().reverse().forEach(i=>toTrash(i,x));unAlso(x.sub.id)});
+    su.forEach(x=>{x.theme.subs=x.theme.subs.filter(s=>s!==x.sub)});db.themes=db.themes.filter(t=>!T.includes(t.id));
+  },one?name+" supprimé.":name[0].toUpperCase()+name.slice(1)+" supprimés.",after);
+  if(sh.length)unshare(sh);
+}
+// livres et autres sources : avec ou sans leurs fiches
+async function dropSrc(ids,after){
+  const S=db.sources.filter(s=>ids.includes(s.id)),L=allSubs().flatMap(x=>x.sub.items.filter(i=>ids.includes(i.src)).map(i=>({it:i,sub:x.sub,theme:x.theme}))),n=L.length;if(!S.length)return;
+  const one=S.length===1,book=S.every(s=>s.kind==="Livre"),w=book?"annotation":"fiche",name=one?"« "+cut(shortT(S[0]),60)+" »":nb(S.length,book?"livre":"source");
+  const r=n?await ask({title:"Supprimer "+name+" ?",text:n>1?`${one?"Tu y as":"Tu y as en tout"} ${n} ${w}s. Supprimées, elles restent 30 jours dans la corbeille.`:`Tu y as une ${w}. Supprimée, elle reste 30 jours dans la corbeille.`,ok:n>1?`Supprimer avec les ${n} ${w}s`:`Supprimer avec ${book?"l’annotation":"la fiche"}`,danger:1,alt:`Supprimer ${one?(book?"le livre":"la source"):(book?"les livres":"les sources")} seulement`}):"alt";
+  if(!r)return;
+  undoable(()=>{
+    if(r===true){
+      const first=new Set();L.slice().reverse().forEach(x=>{const o=S.find(s=>s.id===x.it.src),{sum,...light}=o;toTrash(x.it,x,first.has(o.id)?light:o);first.add(o.id)}); // le résumé ne voyage qu'une fois
+      L.forEach(x=>{x.sub.items=x.sub.items.filter(i=>i!==x.it)});
+    }else L.forEach(x=>{x.it.src="";x.it.u=now()});
+    db.sources=db.sources.filter(s=>!ids.includes(s.id));
+  },(one?name+" supprimé":name[0].toUpperCase()+name.slice(1)+(book?" supprimés":" supprimées"))+(n?r===true?", avec "+nb(n,w):", "+(n>1?`${w}s gardées`:`${w} gardée`):"")+".",after);
+}
+function dropTags(T,after){undoable(()=>allSubs().forEach(x=>x.sub.items.forEach(i=>{if((i.tags||[]).some(t=>T.includes(t))){i.tags=i.tags.filter(t=>!T.includes(t));i.u=now()}})),T.length>1?T.length+" étiquettes supprimées. Les fiches restent.":"#"+T[0]+" supprimée. Les fiches restent.",after)}
+// corbeille : effacer pour de bon, images comprises
+async function wipe(xs){
+  const n=xs.length;if(!n||!await ask({title:n>1?"Effacer ces "+n+" fiches pour de bon ?":"Effacer cette fiche pour de bon ?",text:n>1?"Elles ne pourront plus être retrouvées.":"Elle ne pourra plus être retrouvée.",ok:"Effacer",danger:1}))return;
+  dropImgs(xs.flatMap(x=>x.it.imgs||[]));const I=new Set(xs.map(x=>x.it.id));db.trash=(db.trash||[]).filter(x=>!I.has(x.it.id));save();endSel();redraw();toast(nb(n,"fiche effacée","fiches effacées")+".",2500);
+}
+// range des fiches dans un autre sujet, existant ou nouveau
+function moveSheet(ids,title,name,after){
+  const L=ids.map(locate).filter(Boolean),n=L.length;if(!n)return;closeSheet();
+  const cur0=L[0],same=L.every(x=>x.sub===cur0.sub),to=allSubs().filter(x=>!same||x.sub!==cur0.sub),neu=!!name||!to.length;
+  const d=sheetBox("sh",title,`<h2 class="ct">${esc(title)}</h2>
+${to.length?`<div class="rows">${to.map(x=>`<button data-m="${x.sub.id}">${ic("move",21)}<span>${esc(x.theme.name)} › ${esc(x.sub.name)}</span></button>`).join("")}</div>`:""}
+<details class="more" style="margin:0"${neu?" open":""}><summary>Nouveau sujet</summary><form>
+<label class="lbl" for="mvT" style="margin-top:0">Thème</label><input id="mvT" list="mvL" value="${esc(cur0.theme.name)}" autocomplete="off"><datalist id="mvL">${db.themes.map(t=>`<option value="${esc(t.name)}">`).join("")}</datalist>
+<label class="lbl" for="mvS">Sujet</label><input id="mvS" value="${esc(name||"")}" placeholder="Nom du sujet" autocomplete="off">
+<button class="btn pri fw" style="margin:18px 0">Créer et déplacer</button></form></details>`);
+  const put=f=>{
+    let t;closeSheet();undoable(()=>{t=f();L.slice().reverse().forEach(x=>{if(x.sub===t.sub)return;x.sub.items=x.sub.items.filter(i=>i!==x.it);x.it.also=(x.it.also||[]).filter(s=>s!==t.sub.id);x.it.u=now();t.sub.items.unshift(x.it)})},()=>(n>1?n+" fiches rangées":"Fiche rangée")+" dans "+t.theme.name+" › "+t.sub.name+".",after);
   };
+  d.onclick=e=>{if(e.target===d){closeSheet();return}const b=e.target.closest("[data-m]");if(b)put(()=>findSub(b.dataset.m))};
+  d.querySelector("form").onsubmit=e=>{e.preventDefault();const theme=$("#mvT").value.trim(),sub=$("#mvS").value.trim();if(!theme||!sub){toast("Donne un thème et un sujet.");return}put(()=>findSub(commitPlace({theme,sub})))};
   document.body.append(d);
 }
+function moveBook(id){const s=db.sources.find(x=>x.id===id),its=bookItems(id);if(!s||!its.length)return;const f=findSub(its[0][1]);moveSheet(its.map(x=>x[0].id),"Ranger les annotations",nm(f.sub.name)==="en vrac"?cut(shortT(s),60):"")}
+
+/* ===== Sélection : appui long sur un élément, ou « Sélectionner » ===== */
+// data-k="it:…" fiche, "src:…" source, "th:…" thème, "sb:…" sujet, "tag:…" étiquette, "tr:…" fiche de la corbeille
+const GRP={it:"it",src:"src",th:"org",sb:"org",tag:"tag",tr:"tr"},grp=k=>GRP[k.split(":")[0]];
+let sel=null;
+const selEls=()=>[...document.querySelectorAll("#app [data-k]")].filter(e=>grp(e.dataset.k)===sel.g&&!e.closest(".lkw")&&e.getClientRects().length);
+const inTh=k=>k.startsWith("sb:")&&sel.ids.has("th:"+(findSub(k.slice(3))||{theme:{}}).theme.id); // sujet d'un thème déjà choisi
+const chosen=p=>selEls().map(e=>e.dataset.k).filter((k,i,a)=>k.startsWith(p+":")&&sel.ids.has(k)&&a.indexOf(k)===i).map(k=>k.slice(p.length+1)); // dans l'ordre de la page
+function startSel(g,first){
+  endSel();sel={g,ids:new Set(first?[first]:[])};const S=new Set(selEls());if(!S.size){sel=null;return}
+  document.body.dataset.sel=g;
+  const dim=n=>[...n.children].forEach(c=>{if(S.has(c))return;if([...S].some(e=>c.contains(e)))dim(c);else{c.classList.add("selx");c.inert=true}});dim($("#app"));
+  const t=document.createElement("div"),b=document.createElement("div");t.id="selT";t.className="noprint";b.id="selB";b.className="bb noprint";t.onclick=b.onclick=e=>{const z=e.target.closest("[data-z]");if(z&&!z.disabled)selDo(z.dataset.z)};
+  document.body.append(t,b);drawSel();
+}
+function endSel(){
+  if(!sel)return;sel=null;delete document.body.dataset.sel;document.querySelectorAll("#selT,#selB").forEach(e=>e.remove());
+  document.querySelectorAll("#app .selx").forEach(e=>{e.classList.remove("selx");e.inert=false});document.querySelectorAll("#app [data-k]").forEach(e=>{e.classList.remove("sel");e.removeAttribute("role");e.removeAttribute("aria-checked")});
+}
+function drawSel(){
+  const E=selEls(),n=E.filter(e=>sel.ids.has(e.dataset.k)).length,g=sel.g,x=k=>E.filter(e=>sel.ids.has(e.dataset.k)&&!inTh(e.dataset.k)&&e.dataset.k.startsWith(k+":")).length;
+  E.forEach(e=>{const on=sel.ids.has(e.dataset.k)||inTh(e.dataset.k);e.classList.toggle("sel",on);e.setAttribute("role","checkbox");e.setAttribute("aria-checked",on)});
+  const lab=!n?"Touche pour choisir":g==="org"?[x("th")&&nb(x("th"),"thème"),x("sb")&&nb(x("sb"),"sujet")].filter(Boolean).join(", "):nb(n,{src:E.every(e=>!sel.ids.has(e.dataset.k)||e.matches(".vol"))?"livre":"source",tag:"étiquette"}[g]||"fiche"),all=n===E.length;
+  $("#selT").innerHTML=`<button class="ib" data-z="x" aria-label="Quitter la sélection">${ic("x",23)}</button><b role="status">${lab}</b><button class="lnk" data-z="all">${all?"Aucun":"Tout"}</button>`;
+  const cheatP=/^#\/a\//.test(location.hash),A=g==="it"?cheatP?[["unstar","staroff","Retirer de l’antisèche"]]:[["move","move","Déplacer"],["del","trash","Supprimer","dg"]]:g==="tr"?[["back","restore","Restaurer"],["wipe","trash","Effacer","dg"]]:[...(x("th")+x("sb")+(g==="org"?0:n)===1?[g==="src"?["edit","edit","Modifier"]:["ren","edit","Renommer"]]:[]),["del","trash","Supprimer","dg"]];
+  $("#selB").innerHTML=`<div>${A.map(a=>`<button data-z="${a[0]}" class="${a[3]||""}"${n?"":" disabled"}>${ic(a[1],23)}${a[2]}</button>`).join("")}</div>`;
+}
+function selDo(z){
+  const g=sel.g,done=()=>{endSel();redraw()};
+  if(z==="x")endSel();
+  else if(z==="all"){const E=selEls().map(e=>e.dataset.k);sel.ids=new Set(E.every(k=>sel.ids.has(k))?[]:E);drawSel()}
+  else if(z==="del"){if(g==="it")dropIt(chosen("it"),done);else if(g==="src")dropSrc(chosen("src"),done);else if(g==="org")dropOrg(chosen("th"),chosen("sb"),done);else dropTags(chosen("tag"),done)}
+  else if(z==="move"){const L=chosen("it");moveSheet(L,L.length>1?"Déplacer "+L.length+" fiches":"Déplacer la fiche","",done)}
+  else if(z==="unstar"){const L=chosen("it").map(locate).filter(Boolean);undoable(()=>L.forEach(x=>{x.it.star=0;x.it.u=now()}),nb(L.length,"fiche retirée","fiches retirées")+" de l’antisèche.",done)}
+  else if(z==="edit"){const i=chosen("src")[0];endSel();go("#/r/"+i)}
+  else if(z==="ren"&&g==="tag"){const t=chosen("tag")[0];ask({title:"Renommer l’étiquette",input:"Nom de l’étiquette",value:t,ok:"Renommer"}).then(v=>{v=(v||"").replace(/^#/,"").trim();if(v&&v!==t)undoable(()=>allSubs().forEach(x=>x.sub.items.forEach(i=>{if((i.tags||[]).includes(t)){i.tags=[...new Set(i.tags.map(y=>y===t?v:y))];i.u=now()}})),"#"+t+" devient #"+v+".",done)})}
+  else if(z==="ren"){const t=chosen("th")[0],o=t?db.themes.find(x=>x.id===t):findSub(chosen("sb")[0]).sub;ask({title:t?"Renommer le thème":"Renommer le sujet",input:"Nom",value:o.name,ok:"Renommer"}).then(v=>{if(v){o.name=v;o.u=now();save();done()}})}
+  else{const I=chosen("tr"),X=(db.trash||[]).filter(x=>I.includes(x.it.id));if(z==="wipe")wipe(X);else{untrash(X);save();done();toast(nb(X.length,"fiche restaurée","fiches restaurées")+".",2500)}}
+}
+// appui long : 450 ms sans bouger ; le menu du téléphone sur les liens est alors écarté
+let lpT=0,lpDone=false,lpAt=[0,0];
+const lpOf=e=>{const k=e.target.closest("#app [data-k]");return k&&!k.closest(".lkw")?k:null};
+function press(k){const i=k.dataset.k;if(!k.isConnected||sel&&grp(i)!==sel.g)return;lpDone=true;if(navigator.vibrate)navigator.vibrate(12);if(sel){sel.ids.add(i);drawSel()}else startSel(grp(i),i)}
+document.addEventListener("touchstart",e=>{
+  clearTimeout(lpT);lpDone=false;const k=e.touches.length===1&&lpOf(e);if(!k)return;
+  lpAt=[e.touches[0].clientX,e.touches[0].clientY];lpT=setTimeout(()=>press(k),450);
+},{passive:true});
+document.addEventListener("touchmove",e=>{const t=e.touches[0];if(Math.hypot(t.clientX-lpAt[0],t.clientY-lpAt[1])>9)clearTimeout(lpT)},{passive:true});
+["touchend","touchcancel"].forEach(t=>document.addEventListener(t,()=>clearTimeout(lpT),{passive:true}));
+document.addEventListener("contextmenu",e=>{const k=e.pointerType!=="mouse"&&lpOf(e);if(!k)return;e.preventDefault();if(!lpDone){clearTimeout(lpT);press(k)}});
+// pendant la sélection, toucher un élément le choisit au lieu de l'ouvrir
+document.addEventListener("click",e=>{
+  const lp=lpDone;lpDone=false;if(!sel||!e.target.closest("#app"))return;e.preventDefault();e.stopPropagation();if(lp)return; // fin de l'appui long
+  const k=e.target.closest("[data-k]");if(!k||grp(k.dataset.k)!==sel.g||k.closest(".lkw")||inTh(k.dataset.k))return;
+  const i=k.dataset.k;if(sel.ids.has(i))sel.ids.delete(i);else sel.ids.add(i);drawSel();
+},true);
 function trashPage(){
   const T=db.trash||[];
   $("#app").innerHTML=`<div class="wrap">${tbar("#/c","Compte",T.length?`<button class="btn gh dg" data-a="trEmpty">Tout effacer</button>`:"","Corbeille")}
-<h1 class="ser">Corbeille</h1><p class="sub">Les fiches supprimées restent ici 30 jours, avec leurs images.</p>
-${T.length?`<div class="flow">${T.map((x,k)=>`<div class="it" style="${tc(x.it.type)}"><div class="top">${badge(x.it.type)}<span class="wh">${esc(x.theme+" › "+x.sub)}</span></div><p class="txt">${esc(x.it.text||x.it.url)}</p><p class="mu" style="margin-top:8px">Supprimée le ${esc(new Date(x.at).toLocaleDateString("fr-FR",{day:"numeric",month:"long"}))}</p>
+<h1 class="ser">Corbeille</h1>${subRow("Gardées 30 jours, avec leurs images",T.length>1?"tr":"")}
+${T.length?`<div class="flow">${T.map((x,k)=>`<div class="it" data-k="tr:${x.it.id}" style="${tc(x.it.type)}"><div class="top">${badge(x.it.type)}<span class="wh">${esc(x.theme+" › "+x.sub)}</span></div><p class="txt">${esc(x.it.text||x.it.url)}</p><p class="mu" style="margin-top:8px">Supprimée le ${esc(new Date(x.at).toLocaleDateString("fr-FR",{day:"numeric",month:"long"}))}</p>
 <div class="row" style="margin-top:12px"><button class="btn s" data-a="trBack" data-t="${k}">Restaurer</button><button class="btn gh dg" data-a="trDel" data-t="${k}">Effacer pour de bon</button></div></div>`).join("")}</div>`:voidBox("La corbeille est vide","Une fiche supprimée peut être retrouvée ici pendant 30 jours.")}</div>${tabs("c")}`;
 }
 /* ===== Classement automatique (sans IA : mots-clés, même livre, thème du livre) ===== */
@@ -1059,9 +1192,9 @@ ${tbar(isNew?(auto?"#/":"#/t/"+sid):"#/f/"+sid+"/"+iid,"Annuler","",isNew?"Nouve
 function sourcesPage(){
   const cnt=new Map();allSubs().forEach(x=>x.sub.items.forEach(i=>{if(i.src)cnt.set(i.src,(cnt.get(i.src)||0)+1)}));
   const n=s=>cnt.get(s.id)||0,all=db.sources.slice().sort((a,b)=>a.title.localeCompare(b.title,"fr")),books=all.filter(s=>s.kind==="Livre"),oth=all.filter(s=>s.kind!=="Livre");
-  $("#app").innerHTML=`<div class="wrap">${rbar("Bibliothèque")}${all.length?`<p class="sub">${[books.length?nb(books.length,"livre"):"",oth.length?nb(oth.length,"autre source","autres sources"):""].filter(Boolean).join(", ")}</p>`:""}
+  $("#app").innerHTML=`<div class="wrap">${rbar("Bibliothèque",all.length?selLnk("src"):"")}${all.length?`<p class="sub">${[books.length?nb(books.length,"livre"):"",oth.length?nb(oth.length,"autre source","autres sources"):""].filter(Boolean).join(", ")}</p>`:""}
 ${all.length?`<div class="hd" style="margin-top:14px"><h2>Livres</h2><button class="lnk" data-a="addRead">Ajouter un livre</button></div>${books.length?`<div class="lib">${books.map(s=>volume(s,n(s))).join("")}</div>`:'<p class="mu" style="font-size:15px">Photographie le code-barres ou la couverture d’un livre : titre et auteur se remplissent seuls.</p>'}`:voidBox("Aucun livre pour l’instant","Photographie le code-barres ou la couverture : titre et auteur se remplissent seuls.",`<button class="btn pri" data-a="addRead">${ic("bookp",20)}Ajouter un livre</button><br><a class="btn gh" href="#/r/new" style="margin-top:8px">Ajouter un article ou une vidéo</a>`)}
-${all.length?`<div class="hd" style="margin-top:34px"><h2>Articles, vidéos…</h2><a class="lnk" href="#/r/new">Ajouter</a></div>${oth.length?`<div class="list">${oth.map(s=>`<a class="li" href="#/r/${s.id}">${srcThumb(s)}<span class="sp"><b>${esc(s.title)}</b><small>${relDot(s)} ${esc(byline(s))}</small></span><span class="val">${n(s)}</span></a>`).join("")}</div>`:'<p class="mu" style="font-size:15px">Ils se créent aussi tout seuls quand tu ajoutes un lien.</p>'}`:""}
+${all.length?`<div class="hd" style="margin-top:34px"><h2>Articles, vidéos…</h2><a class="lnk" href="#/r/new">Ajouter</a></div>${oth.length?`<div class="list">${oth.map(s=>`<a class="li" data-k="src:${s.id}" href="#/r/${s.id}">${srcThumb(s)}<span class="sp"><b>${esc(s.title)}</b><small>${relDot(s)} ${esc(byline(s))}</small></span><span class="val">${n(s)}</span></a>`).join("")}</div>`:'<p class="mu" style="font-size:15px">Ils se créent aussi tout seuls quand tu ajoutes un lien.</p>'}`:""}
 </div>${tabs("s")}`;
 }
 function sourcePage(id){
@@ -1084,7 +1217,7 @@ ${isNew?`<h1 class="ser">Nouvelle source</h1>${form}`:book?`<h1 class="ser">Modi
 :`<div class="row" style="align-items:flex-start;gap:14px">${srcThumb(s)}<div class="sp"><h1 class="ser" style="font-size:27px">${esc(s.title)}</h1><p class="sub">${esc(byline(s,1))}</p>${REL[s.rel]?`<p class="sub" style="margin-top:2px">${relDot(s)} Source ${REL[s.rel][0].toLowerCase()}</p>`:""}</div></div>
 ${s.note?`<p class="bigx">${esc(s.note)}</p>`:""}${safeUrl(s.url)?`<a class="btn s" href="${esc(s.url)}" target="_blank" rel="noopener" style="margin-top:16px">${ic("ext",18)}Ouvrir le lien</a>`:""}
 <details class="more"><summary>Modifier la source</summary><div>${form}</div></details>`}
-${cites.length&&!book?`<div class="hd"><h2>Fiches de cette source</h2></div><div class="flow">${cites.map(c=>itemCard(c[0],c[1],c[2],null,{page:1})).join("")}</div>`:""}</div>${tabs("s")}`;
+${cites.length&&!book?`<div class="hd"><h2>Fiches de cette source</h2>${selLnk("it")}</div><div class="flow">${cites.map(c=>itemCard(c[0],c[1],c[2],null,{page:1})).join("")}</div>`:""}</div>${tabs("s")}`;
   $("#sf").onsubmit=ev=>{
     ev.preventDefault();
     const v={title:$("#sT").value.trim(),author:$("#sA").value.trim(),year:$("#sY").value.trim(),kind:$("#sK").value,rel:$("#sR").value,url:$("#sU").value.trim(),note:$("#sN").value.trim(),u:now()};
@@ -1109,7 +1242,7 @@ function cheat(id){
   const all=id==="all"?subs.flatMap(x=>x.sub.items.filter(i=>i.star).map(i=>[i,x.sub.id,x.sub.name])):subItems(subs[0].sub).filter(([i])=>i.star).map(([i,h])=>[i,h,""]);
   const types=TYPES.map(x=>x[0]).filter(c=>all.some(x=>x[0].type===c));if(!types.includes(at))at="all";
   $("#app").innerHTML=`<div class="dk"><div class="wrap">
-${tbar("#/a","Quitter",`<button class="ib" data-a="exp" data-s="${id}" aria-label="Imprimer ou exporter">${ic("print",21)}</button>`,title)}
+${tbar("#/a","Quitter",`${all.length?`<button class="ib" data-a="selOn" data-g="it" aria-label="Sélectionner des fiches">${ic("sel",22)}</button>`:""}<button class="ib" data-a="exp" data-s="${id}" aria-label="Imprimer ou exporter">${ic("print",21)}</button>`,title)}
 <h1 class="ser">${esc(title)}</h1>
 <div class="srch noprint" style="margin-top:16px">${ic("search",21)}<input id="aq" type="search" placeholder="Filtrer les fiches" value="${esc(aq)}" aria-label="Filtrer" enterkeyhint="search"><button class="mic" data-a="mica" aria-label="Recherche vocale">${ic("mic",21)}</button></div>
 ${types.length>1?`<div class="chips scroll noprint" id="aT" style="margin-top:12px"></div>`:""}
@@ -1117,7 +1250,7 @@ ${types.length>1?`<div class="chips scroll noprint" id="aT" style="margin-top:12
   const fl=()=>{
     const T=sfold(aq).split(/\s+/).filter(Boolean),hits=all.filter(([i])=>{const h=sfold([i.text,i.cite,(i.tags||[]).join(" "),srcLabel(i)].join(" "));return T.every(w=>h.includes(w))}),r=hits.filter(x=>at==="all"||x[0].type===at);
     if($("#aT"))$("#aT").innerHTML=[["all","Tout",hits.length],...types.map(c=>[c,typeOf(c)[1],hits.filter(x=>x[0].type===c).length])].map(([k,l,n])=>`<button class="chip ${at===k?"on":""}" data-y="${k}" aria-pressed="${at===k}">${l}<b>${n}</b></button>`).join("");
-    $("#al").innerHTML=r.map(([i,sid,lab])=>`<div class="it" style="${tc(i.type)}"><div class="top">${badge(i.type)}${lab?`<span class="wh">${esc(lab)}</span>`:""}</div><p class="txt" style="display:block">${T.length?hl(i.text||i.url,hlToks(aq)):esc(i.text||i.url)}</p>${imgsHTML(i,true)}${i.cite&&i.cite!==i.text?`<p class="cite">« ${esc(i.cite)} »</p>`:""}${srcLine(i)}</div>`).join("")||(all.length?'<p class="mu" style="padding:24px 0">Aucune fiche ne correspond.</p>':voidBox("Aucune fiche étoilée ici","Touche l’étoile d’une fiche pour la mettre dans l’antisèche."));
+    $("#al").innerHTML=r.map(([i,sid,lab])=>`<div class="it" data-k="it:${i.id}" style="${tc(i.type)}"><div class="top">${badge(i.type)}${lab?`<span class="wh">${esc(lab)}</span>`:""}</div><p class="txt" style="display:block">${T.length?hl(i.text||i.url,hlToks(aq)):esc(i.text||i.url)}</p>${imgsHTML(i,true)}${i.cite&&i.cite!==i.text?`<p class="cite">« ${esc(i.cite)} »</p>`:""}${srcLine(i)}</div>`).join("")||(all.length?'<p class="mu" style="padding:24px 0">Aucune fiche ne correspond.</p>':voidBox("Aucune fiche étoilée ici","Touche l’étoile d’une fiche pour la mettre dans l’antisèche."));
   };
   if($("#aT"))$("#aT").onclick=e=>{const b=e.target.closest("[data-y]");if(b){at=b.dataset.y;fl()}};
   $("#aq").oninput=e=>{aq=e.target.value;fl()};fl();
@@ -1141,7 +1274,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="li" href="#/x">${ic("trash",21)}<span class="sp"><b>Corbeille</b><small>Fiches supprimées, gardées 30 jours</small></span><span class="val">${(db.trash||[]).length}</span></a>
 <button class="li" data-a="export">${ic("dl",21)}<span class="sp"><b>Exporter une sauvegarde</b><small>Un fichier de secours avec toutes tes fiches</small></span></button>
 <button class="li" data-a="import">${ic("ul",21)}<span class="sp"><b>Importer une sauvegarde</b><small>Remplace les fiches de cet appareil</small></span></button></div><input id="file" type="file" accept=".json" hidden>
-<p class="fine">Philomathie, mise à jour 25 (24/12)</p></div></div>${tabs("c")}`;
+<p class="fine">Philomathie, mise à jour 26 (24/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1199,7 +1332,7 @@ trail[cur]={h:hashNow(),y:0,f:"all",q:""};history.replaceState({i:cur},"");
 // remplace la page en cours sans l'ajouter à l'historique (page disparue, fiche suivante)
 const redir=h=>{swapNav=true;location.replace(h)};
 // quitte un formulaire : Retour ne doit pas rouvrir une fiche vide
-const leave=(h,first)=>{const p=trail[cur-1];if(p&&p.h===h){if(first)p.y=0;history.back()}else redir(h)};
+const leave=(h,first)=>{for(const d of[1,2]){const p=trail[cur-d];if(p&&p.h===h){if(first)p.y=0;history.go(-d);return}}redir(h)};
 let editOn=null; // saisie en cours : de quoi la reprendre si la page est quittée par erreur
 function route(){
   const p=location.hash.replace(/^#\/?/,"").split("/"),k=p[0]||"",deb=k==="a"&&!!p[1];
@@ -1222,10 +1355,10 @@ function route(){
   else home();
 }
 // même page redessinée sans bouger (étoile, restauration…)
-function redraw(){const y=scrollY;route();scrollTo(0,y)}
+function redraw(){const y=scrollY,q=$("#q");if(q&&q.value)keepQ=true;route();scrollTo(0,y)}
 addEventListener("scroll",()=>{trail[cur].y=scrollY},{passive:true});
 addEventListener("hashchange",()=>{
-  const h=hashNow(),old=trail[cur],from=old.h,st=history.state,qi=$("#q"),lost=editOn&&/^#\/e\//.test(from)?editOn():null;let y=0;
+  endSel();const h=hashNow(),old=trail[cur],from=old.h,st=history.state,qi=$("#q"),lost=editOn&&/^#\/e\//.test(from)?editOn():null;let y=0;
   editOn=null;old.f=flt;old.q=qi?qi.value.trim():"";aq="";at="all";
   if(st&&st.i!=null){const t=trail[st.i];cur=st.i;if(t&&t.h===h){y=t.y;flt=t.f;keepQ=!!t.q;lastQ=t.q}else{flt="all";trail[cur]={h,y:0,f:"all",q:""}}}
   else{
@@ -1259,11 +1392,12 @@ document.addEventListener("click",e=>{
   else if(a==="addTheme")ask({title:"Nouveau thème",input:"Nom du thème",ph:"Écologie, Travail…",ok:"Créer"}).then(n=>{if(n){const t={id:uid(),name:n,u:now(),subs:[]};db.themes.push(t);save();go("#/h/"+t.id)}});
   else if(a==="themeMenu"){const t=db.themes.find(x=>x.id===tid);menu(t.name,[["edit","Renommer",`data-a="renTheme" data-t="${tid}"`],["trash","Supprimer le thème",`data-a="delTheme" data-t="${tid}"`,"dg"]])}
   else if(a==="renTheme"){const t=db.themes.find(x=>x.id===tid);ask({title:"Renommer le thème",input:"Nom du thème",value:t.name,ok:"Renommer"}).then(n=>{if(n){t.name=n;t.u=now();save();themePage(tid)}})}
-  else if(a==="delTheme"){const t=db.themes.find(x=>x.id===tid);ask({title:"Supprimer « "+t.name+" » ?",text:"Ses sujets sont supprimés. Les fiches vont à la corbeille pendant 30 jours.",ok:"Supprimer",danger:1}).then(y=>{if(y){t.subs.forEach(s=>{s.items.forEach(i=>toTrash(i,{sub:s,theme:t}));unAlso(s.id)});db.themes=db.themes.filter(x=>x!==t);save();go("#/")}})}
+  else if(a==="delTheme")dropOrg([tid],[],()=>leave("#/"));
   else if(a==="addSub"){const t=db.themes.find(x=>x.id===tid);ask({title:"Nouveau sujet dans "+t.name,input:"Nom du sujet",ph:"Temps de travail",ok:"Créer"}).then(n=>{if(n){const s={id:uid(),name:n,u:now(),items:[]};t.subs.push(s);save();go("#/t/"+s.id)}})}
-  else if(a==="subMenu"){const f=findSub(sid),n=nItems(f.sub),d=`data-s="${sid}"`;menu(f.sub.name,[["edit","Renommer",`data-a="renSub" ${d}`],n&&["share","Partager un lien",`data-a="shareSub" ${d}`],n&&["print","Imprimer ou enregistrer en PDF","","","#/k/"+sid],n&&["doc","Exporter en Word",`data-a="docSub" ${d}`],["trash","Supprimer le sujet",`data-a="delSub" ${d}`,"dg"]])}
+  else if(a==="subMenu"){const f=findSub(sid),n=nItems(f.sub),d=`data-s="${sid}"`;menu(f.sub.name,[["edit","Renommer",`data-a="renSub" ${d}`],n&&["sel","Sélectionner des fiches",'data-a="selOn" data-g="it"'],n&&["share","Partager un lien",`data-a="shareSub" ${d}`],n&&["print","Imprimer ou enregistrer en PDF","","","#/k/"+sid],n&&["doc","Exporter en Word",`data-a="docSub" ${d}`],["trash","Supprimer le sujet",`data-a="delSub" ${d}`,"dg"]])}
   else if(a==="renSub"){const f=findSub(sid);ask({title:"Renommer le sujet",input:"Nom du sujet",value:f.sub.name,ok:"Renommer"}).then(n=>{if(n){f.sub.name=n;f.sub.u=now();save();subPage(sid)}})}
-  else if(a==="delSub"){const f=findSub(sid),n=f.sub.items.length;ask({title:"Supprimer « "+f.sub.name+" » ?",text:n?(n>1?"Ses "+n+" fiches vont":"Sa fiche va")+" à la corbeille pendant 30 jours.":"Ce sujet est vide.",ok:"Supprimer",danger:1}).then(y=>{if(y){f.sub.items.forEach(i=>toTrash(i,f));unAlso(f.sub.id);f.theme.subs=f.theme.subs.filter(x=>x!==f.sub);save();go("#/h/"+f.theme.id)}})}
+  else if(a==="delSub"){const t=findSub(sid).theme.id;dropOrg([],[sid],()=>leave(trail[cur-1]&&trail[cur-1].h==="#/"?"#/":"#/h/"+t))}
+  else if(a==="selOn")startSel(b.dataset.g);
   else if(a==="flt"){flt=b.dataset.f;const x=b.parentNode.scrollLeft;subPage(location.hash.split("/")[2]);const c=$("#app .chips.scroll");if(c)c.scrollLeft=x}
   else if(a==="nav")fnav(+b.dataset.d);
   else if(a==="star"||a==="star2"){
@@ -1277,11 +1411,7 @@ document.addEventListener("click",e=>{
   }
   else if(a==="tag"){keepQ=true;lastQ="#"+tid;go("#/")}
   else if(a==="ficheMenu"){const L=locate(iid),d=`data-s="${sid}" data-i="${iid}"`,h=(L.it.hist||[]).length;menu("Cette fiche",[["edit","Modifier","","",`#/e/${sid}/${iid}`],["cal","Vérifiée aujourd’hui",`data-a="verNow" ${d}`],["link","Lier à une autre fiche",`data-a="link" ${d}`],h&&["hist","Versions précédentes",`data-a="hist" ${d}`],["trash","Supprimer",`data-a="delItem" ${d}`,"dg"]])}
-  else if(a==="delItem"){
-    const f=findSub(sid),it=f&&f.sub.items.find(x=>x.id===iid);if(!it)return;
-    const k=f.sub.items.indexOf(it);toTrash(it,f);f.sub.items=f.sub.items.filter(x=>x!==it);save();editOn=null;leave("#/t/"+sid);
-    toast("Fiche supprimée.",7000,["Annuler",()=>{const j=(db.trash||[]).findIndex(x=>x.it.id===iid),g=findSub(sid);if(j<0||!g)return;g.sub.items.splice(k,0,db.trash.splice(j,1)[0].it);save();redraw();toast("Fiche rétablie.",1600)}]);
-  }
+  else if(a==="delItem"){const h=backOf(sid)[0];editOn=null;dropIt([iid],()=>leave(h))}
   else if(a==="link")linkSheet(sid,iid);
   else if(a==="unlink"){const L=locate(iid),o=locate(tid);if(L)L.it.links=(L.it.links||[]).filter(x=>x!==tid);if(o)o.it.links=(o.it.links||[]).filter(x=>x!==iid);if(L)L.it.u=now();if(o)o.it.u=now();save();fiche(sid,iid)}
   else if(a==="hist")histSheet(sid,iid);
@@ -1289,18 +1419,16 @@ document.addEventListener("click",e=>{
   else if(a==="readAdd"){photoBook=rid0;pickPhoto("auto")}
   else if(a==="readSum")makeSummary(rid0,true);
   else if(a==="askSum")askSummary(rid0);
-  else if(a==="bookMenu"){const s=db.sources.find(x=>x.id===rid0),n=bookItems(rid0).length,d=`data-r="${rid0}"`;menu(s.title,[["edit","Modifier le livre","","","#/r/"+rid0],n&&["move","Ranger les annotations ailleurs",`data-a="moveBook" ${d}`],n&&["print","Imprimer ou enregistrer en PDF",'data-a="a4"'],n&&["doc","Exporter en Word",`data-a="docBook" ${d}`]])}
+  else if(a==="bookMenu"){const s=db.sources.find(x=>x.id===rid0),n=bookItems(rid0).length,d=`data-r="${rid0}"`;menu(s.title,[["edit","Modifier le livre","","","#/r/"+rid0],n&&["move","Ranger les annotations ailleurs",`data-a="moveBook" ${d}`],n&&["print","Imprimer ou enregistrer en PDF",'data-a="a4"'],n&&["doc","Exporter en Word",`data-a="docBook" ${d}`],written(s.sum)&&["x","Supprimer le résumé",`data-a="delSum" ${d}`,"dg"],["trash","Supprimer le livre",`data-a="delSrc" ${d}`,"dg"]])}
   else if(a==="moveBook")moveBook(rid0);
   else if(a==="docBook"){const s=db.sources.find(x=>x.id===rid0);exportDocx({name:s.title,theme:byline(s),items:bookItems(rid0).map(x=>pubItem(x[0]))})}
   else if(a==="toPage"){const n=+b.dataset.p,el=[...document.querySelectorAll("a.it[data-p]")].find(x=>hasPage({page:x.dataset.p},n));if(el){el.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash")}}
   else if(a==="verNow"){const L=locate(iid);if(L){const t=new Date(),pad=x=>String(x).padStart(2,"0");L.it.verified=t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());L.it.u=now();save();fiche(sid,iid);toast("Date de vérification mise à jour.")}}
-  else if(a==="trBack"){const x=(db.trash||[])[+tid];if(x){let f=findSub(x.sid);if(!f)f=findSub(commitPlace({theme:x.theme,sub:x.sub}));f.sub.items.unshift(x.it);db.trash.splice(+tid,1);save();trashPage();toast("Restaurée dans « "+f.sub.name+" ».")}}
-  else if(a==="trDel"){const x=(db.trash||[])[+tid];if(x)ask({title:"Effacer cette fiche pour de bon ?",text:"Elle ne pourra plus être retrouvée.",ok:"Effacer",danger:1}).then(y=>{if(y){dropImgs(x.it.imgs||[]);db.trash=db.trash.filter(t=>t!==x);save();trashPage()}})}
-  else if(a==="trEmpty")ask({title:"Vider la corbeille ?",text:nb(db.trash.length,"fiche effacée","fiches effacées")+" pour de bon.",ok:"Vider",danger:1}).then(y=>{if(y){dropImgs(db.trash.flatMap(x=>x.it.imgs||[]));db.trash=[];save();trashPage()}});
-  else if(a==="delSrc"){
-    const id=rid0,n=allSubs().reduce((c,x)=>c+x.sub.items.filter(i=>i.src===id).length,0);
-    ask({title:"Supprimer cette source ?",text:n?(n>1?"Ses "+n+" fiches restent":"Sa fiche reste")+", mais sans source.":"Aucune fiche ne l’utilise.",ok:"Supprimer",danger:1}).then(y=>{if(y){allSubs().forEach(x=>x.sub.items.forEach(i=>{if(i.src===id)i.src=""}));db.sources=db.sources.filter(s=>s.id!==id);save();go("#/s")}});
-  }
+  else if(a==="trBack"){const x=(db.trash||[])[+tid];if(x){untrash([x]);save();redraw();toast("Restaurée dans « "+locate(x.it.id).sub.name+" ».")}}
+  else if(a==="trDel"){const x=(db.trash||[])[+tid];if(x)wipe([x])}
+  else if(a==="trEmpty")wipe(db.trash.slice());
+  else if(a==="delSrc")dropSrc([rid0],()=>leave(trail[cur-1]&&trail[cur-1].h==="#/"?"#/":"#/s"));
+  else if(a==="delSum"){const x=db.sources.find(y=>y.id===rid0);undoable(()=>{delete x.sum;x.nosum=1;x.u=now()},"Résumé supprimé.")}
   else if(a==="shareSub")openShareSheet(sid);
   else if(a==="bookscan")pickBook(id=>go("#/r/"+id));
   else if(a==="exp")menu("Imprimer ou exporter",[["print","Page A4 ou PDF",'data-a="a4"'],["grid","Cartes A6, une fiche par carte",'data-a="a6"'],["doc","Document Word",`data-a="docA" data-s="${sid}"`]]);
@@ -1345,8 +1473,8 @@ if(auth)syncNow();
 setTimeout(gcImgs,8000);
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
-<script src="photo.js?v=25"></script>
-<script src="book.js?v=25"></script>
-<script src="vision.js?v=25"></script>
+<script src="photo.js?v=26"></script>
+<script src="book.js?v=26"></script>
+<script src="vision.js?v=26"></script>
 </body>
 </html>
