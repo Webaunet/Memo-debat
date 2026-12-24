@@ -822,17 +822,39 @@ ${passList(items,60000)}`}],gKey(),gModel()));
   const r={these:String(o.these||"").trim(),txt:String(o.resume||"").trim(),pts:(Array.isArray(o.idees)?o.idees:[]).map(x=>String(x).trim()).filter(Boolean).slice(0,10),kw:(Array.isArray(o.mots_cles)?o.mots_cles:[]).slice(0,6).map(String),by:"gemini"};
   if(!r.txt&&!r.pts.length)throw new Error("réponse vide");return r;
 }
-// réponse de ChatGPT (ou autre) collée par l'utilisateur : titres THÈSE / RÉSUMÉ / IDÉES CLÉS / MOTS-CLÉS, sinon tout est pris comme résumé
+// réponse de ChatGPT (ou autre) collée par l'utilisateur : titres THÈSE / RÉSUMÉ / IDÉES CLÉS / MOTS-CLÉS (numérotés, en gras, avec emoji…), sinon tout est pris comme résumé
+const SUM_HEAD=/^(th[èe]ses?|r[ée]sum[ée]|id[ée]es|mots[- ]?cl[ée]s)(?:[- ]cl[ée]s)?(?: (?:centrale|principales?|essentielles|de l['’]auteur|[àa] retenir))*\s*(?:\([^)]*\))?\s*(?::\s*(.*))?$/i,
+  SUM_BUL=/^\s*(?:•|[-–—+](?=[\s\p{L}«"“(])|\*(?=\s)|\d+[.)](?=\s))\s*/u,
+  SUM_END=/^[^\p{L}]*(?:si (?:tu|vous) (?:le )?(?:veux|voulez|souhait|pr[ée]f)|(?:veux|souhaites?|pr[ée]f[èe]res?|aimerais)-tu|(?:voulez|souhaitez|pr[ée]f[ée]rez)-vous|je peux |n['’]h[ée]site|dis-moi|dites-moi|chatgpt )/iu;
 function readSummary(t){
-  const o={these:"",txt:"",pts:[],kw:[],by:"colle"};let cur="txt",buf={these:[],txt:[],pts:[],kw:[]};
-  for(let l of String(t).replace(/\r/g,"").split("\n")){
-    const c=l.replace(/[*#_`]/g,"").trim(),m=c.match(/^(th[èe]se(?: centrale)?|r[ée]sum[ée]|id[ée]es(?: cl[ée]s)?(?: [àa] retenir)?|mots[- ]cl[ée]s)\s*(?::\s*(.*))?$/i);
-    if(m){const k=m[1].toLowerCase();cur=/^th/.test(k)?"these":/^r/.test(k)?"txt":/^id/.test(k)?"pts":"kw";if(m[2])buf[cur].push(m[2]);continue}
-    buf[cur].push(c);
+  const o={these:"",txt:"",pts:[],kw:[],by:"colle"},S={these:[],txt:[],pts:[],kw:[]},bare=x=>x.replace(/[*#_`]/g,"").trim();
+  let L=String(t).normalize("NFC").replace(/\r/g,"").replace(/[\u2010\u2011]/g,"-").replace(/[\u200b-\u200d\u2060\ufeff\ufe0f]|【[^】]*】|:contentReference\[[^\]]*\]\{[^}]*\}/g,"").split("\n").map(l=>{
+    const c=bare(l),h=c.replace(/^[^\p{L}]+/u,"").replace(/[\u00a0\u2007\u202f]/g," ").match(SUM_HEAD),k=h&&h[1][0].toLowerCase();
+    return{c,p:bare(l.replace(SUM_BUL,"")),bul:SUM_BUL.test(l),h:h&&{t:"these",r:"txt",i:"pts",m:"kw"}[k],v:h&&h[2]?c.slice(c.indexOf(":")+1).trim():""};
+  }).filter(x=>!/^[-–—=]{2,}$/.test(x.c));
+  // début : la dernière THÈSE suivie d'un RÉSUMÉ (la question a pu être copiée avec la réponse) ; ce qui précède n'est qu'une introduction
+  let i0=-1;L.forEach((x,i)=>{if(x.h==="these"&&L.slice(i+1).some(y=>y.h==="txt"))i0=i});
+  if(i0>0)L=L.slice(i0);
+  // fin : la proposition d'aide de ChatGPT n'est pas du contenu
+  const lh=L.reduce((m,x,i)=>x.h?i:m,-1),e=L.findIndex((x,i)=>i>lh&&i>0&&!x.bul&&SUM_END.test(x.c));
+  if(e>0&&L.slice(e).map(x=>x.c).join(" ").length<700)L=L.slice(0,e);
+  let cur="txt";const seen={};
+  for(const x of L){
+    if(x.h&&!seen[x.h]){cur=x.h;seen[cur]=1;if(x.v)S[cur].push({c:x.v,p:x.v,bul:false});continue}
+    S[cur].push(x);
   }
-  o.these=buf.these.join(" ").trim();o.txt=buf.txt.join("\n").replace(/\n{3,}/g,"\n\n").trim();
-  o.pts=buf.pts.map(x=>x.replace(/^\s*(?:[-–•]|\d+[.)])\s*/,"").trim()).filter(Boolean).slice(0,12);
-  o.kw=buf.kw.join(",").split(/[,;•·]/).map(x=>x.replace(/^[-–\s]+/,"").replace(/\.$/,"").trim()).filter(Boolean).slice(0,8);return o;
+  if(L.some(x=>x.h)&&S.txt.length&&/:$/.test(S.txt[0].c)&&!seen.these)S.txt.shift();
+  o.these=S.these.map(x=>x.p).filter(Boolean).join(" ");
+  o.txt=S.txt.map(x=>x.c).join("\n").replace(/\n{3,}/g,"\n\n").trim();
+  const list=S.pts.some(x=>x.bul);
+  for(const x of S.pts){
+    if(!x.p||list&&!x.bul&&!o.pts.length&&/:$/.test(x.p))continue;
+    if(!list||x.bul||!o.pts.length)o.pts.push(x.p);else o.pts[o.pts.length-1]+=" "+x.p; // suite de l'idée précédente
+  }
+  o.pts=o.pts.slice(0,12);
+  const K=S.kw.filter(x=>x.p),sep=/[,;•·|]|\s[\/–—-]\s/;
+  o.kw=(!K.length?[]:K[0].bul?K.filter(x=>x.bul):sep.test(K[0].p)?[K[0]]:K.filter(x=>x.p.split(/\s+/).length<=5)).flatMap(x=>x.p.split(sep)).map(x=>x.replace(/\.$/,"").trim()).filter(x=>x&&x.length<=60).slice(0,8);
+  return o;
 }
 const sumBusy=new Set(),sumTried=new Set();
 const written=sm=>!!sm&&sm.by!=="local";
@@ -864,8 +886,10 @@ ${passList(items,60000)}`,d=document.createElement("div");d.className="ov";d.id=
     if(b.dataset.o==="no"){closeSheet();return}
     if(b.dataset.o==="go"){try{await navigator.clipboard.writeText(q);toast("Annotations copiées.");window.open("https://chatgpt.com/","_blank","noopener")}catch(x){d.querySelector("#sumT").value=q;d.querySelector("#sumT").select();toast("Copie bloquée : copie ce texte à la main.",4500)}return}
     const v=d.querySelector("#sumT").value.trim();if(v.length<60){toast("Colle d’abord la réponse de ChatGPT.");return}
-    if(v.startsWith(q.slice(0,60))){toast("C’est la question : colle plutôt la réponse.",4000);return}
-    closeSheet();putSummary(id,readSummary(v));toast("Résumé enregistré.");
+    const r=readSummary(v);
+    if(/^la thèse centrale, en une ou deux phrases/i.test(r.these)||v.startsWith(q.slice(0,60))&&!r.these){toast("C’est la question : colle plutôt la réponse.",4000);return}
+    if(!r.txt&&!r.pts.length){toast("Je ne trouve pas le résumé : copie toute la réponse.",4000);return}
+    closeSheet();putSummary(id,r);toast("Résumé enregistré.");
   };
   document.body.append(d);
 }
@@ -1110,7 +1134,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="card row" href="#/x"><span class="sp"><b>Corbeille</b><br><span class="mu">Fiches supprimées, gardées 30 jours</span></span><span class="cnt">${(db.trash||[]).length}</span>${ic("chev",18)}</a>
 <div class="card"><b>Sauvegarde</b><p class="mu" style="margin:0">Un fichier de secours de toutes tes fiches.</p>
 <div class="row"><button class="btn sp" data-a="export">Exporter</button><button class="btn sp" data-a="import">Importer</button><input id="file" type="file" accept=".json" hidden></div></div>
-<p class="mu">Philomathie · mise à jour 22 (23/12)</p></div></div>${tabs("c")}`;
+<p class="mu">Philomathie · mise à jour 23 (24/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
