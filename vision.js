@@ -524,14 +524,14 @@ async function visAnalyse(file,st,ctx){
 // lecture douteuse : aucune fiche n'est créée ; on propose de reprendre l'image, de la relire avec Gemini, ou de la garder seule
 function visRefuse(it,tid,cb){
   const d=document.createElement("div");d.className="ov";d.id="rf";const url=URL.createObjectURL(it.file),gem=gKey()&&it.engine!=="gemini";
-  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Lecture pas assez sûre"><div class="h"></div><h2 class="ct" style="margin:0">Lecture pas assez sûre</h2>
-<img src="${url}" alt="" style="max-height:150px;width:100%;object-fit:contain;border-radius:12px;background:#fff">
+  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Lecture pas assez sûre"><div class="h"></div><h2 class="ct">Lecture pas assez sûre</h2>
+<img src="${url}" alt="" class="pv">
 <p class="mu" style="margin:0"><b>Aucune fiche n’a été créée</b> : mieux vaut pas de texte qu’un texte faux.</p>
 <ul class="mu" style="margin:0;padding-left:18px">${it.doubt.slice(0,3).map(r=>`<li>${esc(r)}</li>`).join("")}</ul>
 <p class="mu" style="margin:0">Reprends l’image plus nette : texte bien cadré, sans flou ni reflet.${gKey()?"":" Une clé Gemini gratuite (onglet Compte) lit mieux les images difficiles."}</p>
 <button class="btn pri" data-o="again">Choisir une autre image</button>${gem?`<button class="btn" data-o="gem">Relire avec Gemini</button>`:""}
 <button class="btn gh" data-o="keep">Garder l’image seule (à décrire)</button><button class="btn gh" data-o="drop">Abandonner</button>
-${it.diag?`<details class="card"><summary>Détails de la lecture</summary><pre style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin:8px 0 0">${esc(it.diag)}</pre></details>`:""}</div>`;
+${it.diag?`<details><summary>Détails de la lecture</summary><pre class="dt">${esc(it.diag)}</pre></details>`:""}</div>`;
   const close=()=>{d.remove();URL.revokeObjectURL(url)};
   d.onclick=async e=>{
     const b=e.target.closest("[data-o]");
@@ -564,9 +564,9 @@ const visSingle=tid=>(k,p)=>{
 async function runImage(file,tid){
   const d=document.createElement("div");d.className="ov";d.id="an";const ctx={dead:false,id:""};
   const url=URL.createObjectURL(file);
-  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Analyse de l’image"><div class="h"></div><h2 class="ct" style="margin:0">Analyse de l’image</h2>
-<img src="${url}" alt="" style="max-height:200px;width:100%;object-fit:contain;border-radius:12px;background:#fff">
-<p class="mu" id="anS" role="status" style="margin:0">Préparation…</p><button class="btn gh" data-x="1">Annuler</button></div>`;
+  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Analyse de l’image"><div class="h"></div><h2 class="ct">Analyse de l’image</h2>
+<img src="${url}" alt="" class="pv">
+<p class="mu" id="anS" role="status">Préparation…</p><div class="load"></div><button class="btn gh" data-x="1">Annuler</button></div>`;
   const close=()=>{d.remove();URL.revokeObjectURL(url);ocrSay=null};
   d.onclick=e=>{if(e.target===d||e.target.closest("[data-x]")){ctx.dead=true;close();if(ctx.id)dropImgs([ctx.id])}};
   document.body.append(d);
@@ -593,9 +593,9 @@ function visCreate(dr,hasTitle,tid){
 }
 async function runBatch(files,tid){
   const N=files.length,d=document.createElement("div");d.className="ov";d.id="an";const ctx={dead:false,id:""};
-  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Import de ${N} images"><div class="h"></div><h2 class="ct" style="margin:0" id="anH">Import de ${N} images</h2>
-<img id="anI" src="" alt="" style="max-height:160px;width:100%;object-fit:contain;border-radius:12px;background:#fff">
-<p class="mu" id="anS" role="status" style="margin:0">Préparation…</p><button class="btn gh" data-x="1">Arrêter</button></div>`;
+  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Import de ${N} images"><div class="h"></div><h2 class="ct" id="anH">Import de ${N} images</h2>
+<img id="anI" src="" alt="" class="pv">
+<p class="mu" id="anS" role="status">Préparation…</p><div class="load"></div><button class="btn gh" data-x="1">Arrêter</button></div>`;
   let url="";const close=()=>{d.remove();if(url)URL.revokeObjectURL(url);ocrSay=null};
   d.onclick=e=>{if(e.target===d||e.target.closest("[data-x]")){ctx.dead=true;close();if(ctx.id)dropImgs([ctx.id])}};
   document.body.append(d);
@@ -622,11 +622,11 @@ function visSummary(made,bad,left,redo,tid){
   redo=redo||[];closeSheet();const n=made.length,s=x=>x>1?"s":"";
   const drop=()=>{redo.splice(0).forEach(r=>dropImgs([r.id]))};
   const d=document.createElement("div");d.className="ov";d.id="sh";
-  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Fiches créées"><div class="h"></div><h2 class="ct" style="margin:0">${n?n+" fiche"+s(n)+" créée"+s(n):"Aucune fiche créée"}</h2>
+  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Fiches créées"><div class="h"></div><h2 class="ct">${n?n+" fiche"+s(n)+" créée"+s(n):"Aucune fiche créée"}</h2>
 <p class="mu" style="margin:0">${n?"Touche une fiche pour la vérifier ou la corriger.":""}${bad?` ${bad} image${s(bad)} illisible${s(bad)}.`:""}${left>0?` ${left} non traitée${s(left)} (arrêt).`:""}</p>
-${n?`<div class="stack" style="overflow:auto">${made.map(m=>`<button class="opt" data-g="#/f/${m.sid}/${m.iid}"><span><b>${esc(clip(m.title,70))}</b><small>${esc(m.label)}${m.todo?" · à décrire":""}</small></span></button>`).join("")}</div>`:""}
+${n?`<div class="stack" style="margin:0;gap:8px">${made.map(m=>`<button class="opt" data-g="#/f/${m.sid}/${m.iid}"><span><b>${esc(clip(m.title,70))}</b><small>${esc(m.label)}${m.todo?", à décrire":""}</small></span></button>`).join("")}</div>`:""}
 ${redo.length?`<p class="mu" style="margin:0"><b>${redo.length} image${s(redo.length)} à refaire</b> : lecture pas assez sûre, aucune fiche créée. Touches-en une pour choisir quoi faire.</p>
-<div class="stack" style="overflow:auto">${redo.map((r,i)=>`<button class="opt" data-r="${i}"><span><b>${esc(clip(r.file.name||"Image",40))}</b><small>${esc(clip(r.doubt[0],80))}</small></span></button>`).join("")}</div>`:""}
+<div class="stack" style="margin:0;gap:8px">${redo.map((r,i)=>`<button class="opt" data-r="${i}"><span><b>${esc(clip(r.file.name||"Image",40))}</b><small>${esc(clip(r.doubt[0],80))}</small></span></button>`).join("")}</div>`:""}
 <button class="btn" data-o="done">Terminer</button></div>`;
   d.onclick=e=>{
     if(e.target===d){drop();closeSheet();return}
@@ -659,7 +659,7 @@ async function rereadImage(){
     const dr=toDraft(a,id),$=q=>document.querySelector(q),dbt=visDoubt(a);
     if(!$("#fX"))return;
     if(dbt.length){const dg=$("#diag");if(dg){$("#diagT").textContent=(a.diag||"")+"\nDoute : "+dbt.join(" ");dg.hidden=false}toast("Lecture pas assez sûre, texte inchangé : "+dbt[0],7000);return}
-    $("#fX").value=dr.text;if(a.type)$("#fT").value=dr.type;
+    $("#fX").value=dr.text;if(a.type){$("#fT").value=dr.type;if(typeof typeChips==="function")typeChips()}
     const tg=$("#fG");tg.value=[...new Set([...tg.value.split(",").map(x=>x.trim().replace(/^#/,"")).filter(Boolean),...dr.tags])].join(", ");
     window.rereadNS=dr.newSrc;$("#fR").value="__new";$("#fN").hidden=false;$("#fNT").value=dr.newSrc.title;$("#fNK").value="Graphique";
     const dg=$("#diag");if(dg){$("#diagT").textContent=dr.diag||"";dg.hidden=!dr.diag}
@@ -670,16 +670,16 @@ async function rereadImage(){
 
 /* --- réglage Gemini (page Compte) --- */
 function gemCard(){
-  return`<div class="card"><b>Analyse des images par Gemini (facultatif)</b>
-<p class="mu" style="margin:0">Sans clé, l’app lit le texte des images sur ton appareil. Avec une clé gratuite (Google AI Studio), elle comprend le graphique, le résume et propose le classement. L’image est alors envoyée à Google : n’envoie rien de confidentiel. La clé reste sur cet appareil seulement.</p>
+  return`<details class="list gem" style="margin-top:10px"><summary class="li">${ic("key",21)}<span class="sp"><b>Lecture des images par Gemini</b><small>${gKey()?"Activée sur cet appareil":"Facultative, désactivée"}</small></span></summary><div class="gemb">
+<p class="mu">Sans clé, le texte des images est lu sur ton appareil. Avec une clé gratuite de Google AI Studio, le graphique est compris, résumé et classé, et tes fiches de lecture sont résumées d’un appui. Images et annotations sont alors envoyées à Google. La clé reste sur cet appareil.</p>
 <label class="lbl" for="gK">Clé API Gemini</label><input id="gK" type="password" autocomplete="off" value="${esc(gKey())}" placeholder="AIza…">
 <label class="lbl" for="gM">Modèle</label><input id="gM" value="${esc(gModel())}">
-<div id="gS" class="mu" role="status" style="min-height:18px"></div>
-<div class="row"><button class="btn pri sp" data-g="save">Enregistrer</button><button class="btn sp" data-g="test">Tester</button></div></div>`;
+<div id="gS" class="hint" role="status"></div>
+<div class="row" style="margin-top:14px"><button class="btn pri sp" data-g="save">Enregistrer</button><button class="btn sp" data-g="test">Tester</button></div></div></details>`;
 }
 function gemBind(){
   const root=document.getElementById("gK");if(!root)return;
-  const card=root.closest(".card"),say=m=>{card.querySelector("#gS").textContent=m};
+  const card=root.closest(".gem"),say=m=>{card.querySelector("#gS").textContent=m};
   const store=()=>{try{const k=card.querySelector("#gK").value.trim(),m=card.querySelector("#gM").value.trim()||GM_DEF;k?localStorage.setItem(GK,k):localStorage.removeItem(GK);m!==GM_DEF?localStorage.setItem(GM,m):localStorage.removeItem(GM)}catch(e){}};
   card.onclick=async e=>{
     const b=e.target.closest("[data-g]");if(!b)return;

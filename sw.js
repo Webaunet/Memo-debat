@@ -1,6 +1,7 @@
-const C="memo-v29",F=["./","./index.html","./photo.js","./book.js","./vision.js","./manifest.json","./ic192.png","./ic512.png"];
+// à chaque mise en ligne : V et C ici, ?v= dans index.html
+const V="?v=24",C="memo-v30",F=["./","./index.html","./style.css"+V,"./photo.js"+V,"./book.js"+V,"./vision.js"+V,"./manifest.json","./ic192.png","./ic512.png","./fonts/newsreader.woff2","./fonts/newsreader-italic.woff2","./fonts/inter.woff2"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
-self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
+self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!=="memo-share").map(x=>caches.delete(x)))));self.clients.claim()});
 // partage Android (images, texte, lien) : reçu en POST, mis de côté, puis l'app s'ouvre et le reprend
 self.addEventListener("fetch",e=>{
   const u=new URL(e.request.url);
@@ -16,6 +17,15 @@ self.addEventListener("fetch",e=>{
     })());
     return;
   }
-  if(e.request.method!=="GET"||new URL(e.request.url).origin!==location.origin)return;
-  e.respondWith(fetch(e.request.url,{cache:"no-cache"}).then(r=>{const c=r.clone();caches.open(C).then(x=>x.put(e.request,c));return r}).catch(()=>caches.match(e.request,{ignoreSearch:true})));
+  const q=e.request;if(q.method!=="GET"||u.origin!==location.origin)return;
+  const has=x=>caches.open(C).then(c=>c.match(q,x)); // seulement la copie de cette version
+  const keep=r=>{if(r.ok){const c=r.clone();e.waitUntil(caches.open(C).then(x=>x.put(q,c)))}return r};
+  // polices : elles ne changent pas, servies depuis l'appareil
+  if(/\/fonts\//.test(u.pathname)){e.respondWith(has().then(r=>r||fetch(q).then(keep)));return}
+  // le reste : version en ligne ; réseau absent ou lent : copie de l'appareil (même version, grâce à ?v=)
+  e.respondWith((async()=>{
+    const old=await has(),net=fetch(q.url,{cache:"no-cache"}).then(r=>!r.ok&&old?old:keep(r)).catch(async x=>{const r=old||await has({ignoreSearch:true});if(r)return r;throw x});
+    e.waitUntil(net.catch(()=>{}));
+    return old?Promise.race([net,new Promise(ok=>setTimeout(()=>ok(old),u.search===V?800:2500))]):net;
+  })());
 });

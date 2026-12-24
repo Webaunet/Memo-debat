@@ -1,6 +1,13 @@
 {
   "name": "Philomathie",
   "short_name": "Philomathie",
+  "description": "Tes lectures annotées et tes arguments, toujours sous la main.",
+  "lang": "fr",
+  "categories": [
+    "education",
+    "books",
+    "productivity"
+  ],
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -37,5 +44,19 @@
         }
       ]
     }
-  }
+  },
+  "shortcuts": [
+    {
+      "name": "Écrire une fiche",
+      "url": "./index.html#/e/auto/new"
+    },
+    {
+      "name": "Antisèche",
+      "url": "./index.html#/a"
+    },
+    {
+      "name": "Bibliothèque",
+      "url": "./index.html#/s"
+    }
+  ]
 }

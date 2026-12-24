@@ -193,19 +193,17 @@ function pickBook(done){
   const old=document.getElementById("bk");if(old)old.remove();
   const d=document.createElement("div");d.className="ov";d.id="bk";
   const recent=db.sources.filter(s=>s.kind==="Livre").sort((a,b)=>(b.u||"").localeCompare(a.u||"")).slice(0,5);
-  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Choisir un livre"><div class="h"></div><h2 class="ct" style="margin:0">Choisir un livre</h2>
-<button class="opt pri" data-b="cam"><span class="ico">${ic("cam",24)}</span><span><b>Photographier le livre</b><small>Code-barres au dos (le plus fiable), sinon la couverture</small></span></button>
-<button class="opt" data-b="gal"><span class="ico">${ic("img",24)}</span><span><b>Choisir dans mes photos</b><small>Une photo du livre déjà prise</small></span></button>
-<div class="row"><input id="bkQ" placeholder="Titre, auteur ou ISBN" enterkeyhint="search" aria-label="Rechercher un livre"><button class="btn pri" data-b="find" style="flex:none">Chercher</button></div>
-<p class="mu" id="bkSt" style="margin:0;min-height:20px" role="status"></p>
-<div id="bkL" class="stack" style="margin:0;gap:8px"></div>
-<button class="btn gh" data-b="close">Fermer</button></div>`;
+  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Choisir un livre"><div class="h"></div><h2 class="ct">Quel livre ?</h2>
+<div class="duo"><button class="tile pri" data-b="cam">${ic("cam",27)}<span><b>Photographier</b><small>Le code-barres au dos, sinon la couverture</small></span></button><button class="tile" data-b="gal">${ic("img",27)}<span><b>Choisir une photo</b><small>Déjà dans le téléphone</small></span></button></div>
+<div class="srch"><input id="bkQ" placeholder="Titre, auteur ou ISBN" enterkeyhint="search" aria-label="Rechercher un livre" style="padding-left:0"><button class="btn pri s" data-b="find" style="flex:none">Chercher</button></div>
+<p class="hint" id="bkSt" role="status" style="margin:0"></p>
+<div id="bkL" class="stack" style="margin:0;gap:8px"></div></div>`;
   document.body.append(d);
   let list=[],scanned="",cover=null; // scanned : ISBN lu mais absent des catalogues ; cover : titre et auteur lus sur la couverture
   const st=m=>{d.querySelector("#bkSt").textContent=m||""};
   const draw=(items,head)=>{
     list=items;
-    d.querySelector("#bkL").innerHTML=(head&&items.length?`<h3 class="sec" style="margin:4px 0 0">${esc(head)}</h3>`:"")+items.map((b,i)=>`<button class="opt" data-b="pick" data-i="${i}"><span><b>${esc(b.title)}</b><small>${esc([b.author,b.year].filter(Boolean).join(" · "))}</small></span></button>`).join("");
+    d.querySelector("#bkL").innerHTML=(head&&items.length?`<h3 class="lbt" style="margin:4px 0 0">${esc(head)}</h3>`:"")+items.map((b,i)=>`<button class="opt" data-b="pick" data-i="${i}">${bookCover({title:b.title},"xs")}<span><b>${esc(b.title)}</b><small>${esc([b.author,b.year].filter(Boolean).join(", "))}</small></span></button>`).join("");
   };
   const pick=b=>{if(scanned)b={...b,isbn:scanned};const id=bookSource(b);if(!id){st("Titre manquant.");return}d.remove();ocrSay=null;done(id,b)};
   draw(recent.map(s=>({title:s.title,author:s.author,year:s.year,isbn:s.isbn||"",subjects:[],_id:s.id})),"Déjà dans ta bibliothèque");
@@ -213,7 +211,7 @@ function pickBook(done){
   const mine=()=>{
     const q=d.querySelector("#bkQ").value.trim();if(!q||isbnOk(q))return;
     const c=cover&&cover.q===q?cover:{title:q,author:""};
-    d.querySelector("#bkL").insertAdjacentHTML("beforeend",`<button class="opt" data-b="new" data-t="${esc(c.title)}" data-u="${esc(c.author)}"><span class="ico">${ic("edit",24)}</span><span><b>Créer « ${esc(c.title)} »</b><small>${esc(c.author?c.author+" · ":"")}${list.length?"si aucun ne correspond":"sans passer par un catalogue"}</small></span></button>`);
+    d.querySelector("#bkL").insertAdjacentHTML("beforeend",`<button class="opt" data-b="new" data-t="${esc(c.title)}" data-u="${esc(c.author)}"><span class="ico">${ic("edit",24)}</span><span><b>Créer « ${esc(c.title)} »</b><small>${esc(c.author?c.author+", ":"")}${list.length?"si aucun ne correspond":"sans passer par un catalogue"}</small></span></button>`);
   };
   const find=async()=>{
     const q=d.querySelector("#bkQ").value.trim();if(!q)return;
@@ -222,7 +220,7 @@ function pickBook(done){
       const i=isbnOk(q),r=i?await lookupISBN(i):await searchBooks(q);
       const items=Array.isArray(r)?r:(r?[r]:[]);
       draw(items);mine();st(items.length?"Touche le bon livre.":i?"ISBN absent des catalogues. Tape le titre.":"Rien trouvé. Essaie avec moins de mots, ou crée le livre ci-dessous.");
-    }catch(e){st(e instanceof TypeError?"Pas de connexion internet.":"Recherche impossible : "+e.message)}
+    }catch(e){draw([]);mine();st(e instanceof TypeError?(isbnOk(q)?"Pas de connexion internet. Tape le titre pour créer le livre.":"Catalogues injoignables. Tu peux créer le livre ci-dessous."):"Recherche impossible : "+e.message)}
   };
   const photo=async f=>{
     try{
@@ -250,8 +248,7 @@ function pickBook(done){
     if(e.target===d){d.remove();return}
     const b=e.target.closest("[data-b]");if(!b)return;
     const k=b.dataset.b;
-    if(k==="close")d.remove();
-    else if(k==="find")find();
+    if(k==="find")find();
     else if(k==="cam"||k==="gal")askFile(k==="cam",false,fs=>photo(fs[0]));
     else if(k==="new")pick({title:b.dataset.t,author:b.dataset.u,subjects:[]});
     else if(k==="pick"){

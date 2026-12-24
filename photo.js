@@ -11,17 +11,19 @@ function askFile(cam,multi,cb){
 }
 function pickPhoto(tid){
   closeSheet();const shots=[],d=document.createElement("div");d.className="ov";d.id="sh";
+  const urls=new Map(),see=f=>{if(!urls.has(f))urls.set(f,URL.createObjectURL(f));return urls.get(f)};
   const draw=()=>{const n=shots.length,s=n>1?"s":"";
-    d.innerHTML=`<div class="sheet" role="dialog" aria-label="Pages annotées"><div class="h"></div><h2 class="ct" style="margin:0">${n?`${n} page${s} prête${s}`:"Pages annotées"}</h2>
-${n?`<button class="opt pri" data-o="go"><span class="ico">${ic("book",24)}</span><span><b>Lire ${n>1?`les ${n} pages`:"la page"}</b><small>Je repère les passages marqués</small></span></button>`:""}
-<button class="opt${n?"":" pri"}" data-o="cam"><span class="ico">${ic("cam",24)}</span><span><b>${n?"Photographier une autre page":"Prendre une photo"}</b><small>${n?"Elle s’ajoute aux précédentes":"Avec l’appareil photo, une page à la fois"}</small></span></button>
-<button class="opt" data-o="gal"><span class="ico">${ic("img",24)}</span><span><b>Choisir dans mes photos</b><small>Toutes tes photos d’un coup, lues à la suite</small></span></button>
-<button class="btn gh" data-o="no">${n?"Abandonner":"Annuler"}</button></div>`};
-  const quit=()=>{photoBook="";closeSheet()};
+    d.innerHTML=`<div class="sheet" role="dialog" aria-label="Pages annotées"><div class="h"></div><h2 class="ct">${n?`${n} page${s} prête${s}`:"Pages annotées"}</h2>
+${n?`<div class="imgs" style="padding:9px 9px 0 0">${shots.map((f,i)=>`<div class="tw"><img class="thumb pg" src="${see(f)}" alt="Page ${i+1}"><button class="rm" data-o="del" data-i="${i}" aria-label="Retirer la page ${i+1}">×</button></div>`).join("")}</div>
+<button class="btn pri" data-o="go">${ic("pages",21)}Lire ${n>1?`les ${n} pages`:"la page"}</button>`:'<p class="mu">Les passages marqués au crayon dans la marge, soulignés ou surlignés sont repérés tout seuls.</p>'}
+<div class="duo"><button class="tile${n?"":" pri"}" data-o="cam">${ic("cam",27)}<b>${n?"Photographier une autre page":"Prendre une photo"}</b></button><button class="tile" data-o="gal">${ic("imgs",27)}<span><b>Choisir dans mes photos</b>${n?"":"<small>Plusieurs pages d’un coup</small>"}</span></button></div>
+<button class="btn gh" data-o="no"${n?"":" hidden"}>Abandonner</button></div>`;if(typeof shutBtn==="function")shutBtn(d)};
+  const quit=()=>{photoBook="";urls.forEach(u=>URL.revokeObjectURL(u));closeSheet()};
   d.onclick=e=>{
     if(e.target===d){if(!shots.length)quit();return}
     const b=e.target.closest("[data-o]");if(!b)return;const o=b.dataset.o;
     if(o==="no")quit();
+    else if(o==="del"){shots.splice(+b.dataset.i,1);draw()}
     else if(o==="go"){closeSheet();photoStart(shots,tid)}
     else if(o==="cam")askFile(true,false,fs=>{shots.push(...fs);draw()});
     else if(o==="gal")askFile(false,true,fs=>{if(shots.length){shots.push(...fs);draw()}else{closeSheet();photoStart(fs,tid)}});
@@ -754,7 +756,7 @@ async function scanPhoto(file,tid){
   finally{scanBusy=false}
 }
 // écran de validation : photo avec lignes repérées (toucher pour ajouter/retirer) + passages modifiables
-const srcOpts=sel=>`<option value="">(aucune)</option>${db.sources.map(s=>`<option value="${s.id}"${s.id===sel?" selected":""}>${esc(s.title)}</option>`).join("")}<option value="__new">+ Nouvelle source…</option>`;
+const srcOpts=sel=>`<option value="">Aucune</option>${db.sources.map(s=>`<option value="${s.id}"${s.id===sel?" selected":""}>${esc(s.title)}</option>`).join("")}<option value="__new">Nouvelle source…</option>`;
 function openReview(R,tid){
   let ps=passOf(R);
   const lh=Math.max(...R.cols.map(C=>C.lh)),all=R.cols.flatMap(C=>C.lines);
@@ -764,17 +766,18 @@ function openReview(R,tid){
   const lastT=lsGet("memoLastType")||"arg",lastS=photoBook||lsGet("memoLastSrcId")||"";
   const old=document.getElementById("rv");if(old)old.remove();
   const d=document.createElement("div");d.id="rv";
-  d.innerHTML=`<div class="in"><div class="bar"><button class="btn gh" data-r="close">Annuler</button></div>
-<h1 class="ser" id="rvH"></h1><p class="mu">Touche une ligne sur la photo pour l'ajouter ou la retirer, puis corrige le texte si besoin.</p>
+  d.innerHTML=`<div class="in"><header class="tbar"><button class="back" data-r="close">${ic("x",21)}<span>Annuler</span></button></header>
+<h1 class="ser" id="rvH"></h1><p class="sub">Touche une ligne de la photo pour l’ajouter ou la retirer. Corrige le texte si besoin.</p>
 <canvas id="rvC"></canvas>
-<label class="lbl" for="rvD">Classer dans</label><select id="rvD"><option value="__auto"${tid==="auto"?" selected":""}>Automatique (déduit du contenu)</option>${allSubs().map(x=>`<option value="${x.sub.id}"${x.sub.id===tid?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select><p class="mu" id="rvDH" style="margin:4px 0 8px;min-height:18px"></p>
-<div class="g3"><div><label class="lbl">Type</label><select id="rvT">${TYPES.map(x=>`<option value="${x[0]}"${x[0]===lastT?" selected":""}>${x[1]}</option>`).join("")}</select></div>
-<div><label class="lbl">Source</label><select id="rvS">${srcOpts(lastS)}</select></div>
-<div><label class="lbl">Page</label><input id="rvPg" placeholder="n°" inputmode="numeric" value="${esc(R.page)}"></div></div>
-<button class="btn" data-r="book" style="margin-top:8px;min-height:44px">${ic("cam",18)}Livre : photographier ou chercher</button>
-<input id="rvSN" placeholder="Titre de la nouvelle source" hidden>
 <div id="rvP"></div>
-<div class="stick"><button class="btn pri" data-r="ok" id="rvOk">Créer</button></div></div>`;
+<div class="hd"><h2>Classement</h2></div>
+<div class="g2" style="grid-template-columns:2.2fr 1fr"><div><label class="lbl" for="rvS" style="margin-top:0">Source</label><select id="rvS">${srcOpts(lastS)}</select></div>
+<div><label class="lbl" for="rvPg" style="margin-top:0">Page</label><input id="rvPg" placeholder="n°" inputmode="numeric" value="${esc(R.page)}"></div></div>
+<input id="rvSN" placeholder="Titre de la nouvelle source" aria-label="Titre de la nouvelle source" style="margin-top:10px" hidden>
+<button class="btn s" data-r="book" style="margin-top:10px">${ic("bookp",19)}Scanner ou chercher un livre</button>
+<label class="lbl" for="rvT">Type</label><select id="rvT">${TYPES.map(x=>`<option value="${x[0]}"${x[0]===lastT?" selected":""}>${x[1]}</option>`).join("")}</select>
+<label class="lbl" for="rvD">Classer dans</label><select id="rvD"><option value="__auto"${tid==="auto"?" selected":""}>Automatique</option>${allSubs().map(x=>`<option value="${x.sub.id}"${x.sub.id===tid?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select>
+<div class="stick"><p class="hint" id="rvDH" style="margin:0 0 8px"></p><button class="btn pri" data-r="ok" id="rvOk">Créer</button></div></div>`;
   document.body.append(d);document.body.style.overflow="hidden";
   const c=d.querySelector("#rvC");c.width=Math.round(vw*k);c.height=Math.round(vh*k);const g=c.getContext("2d");
   const draw=()=>{
@@ -793,11 +796,11 @@ function openReview(R,tid){
     const texts=[...d.querySelectorAll("#rvP input:checked")].map(i=>d.querySelector(`textarea[data-i="${i.dataset.i}"]`).value),sv=d.querySelector("#rvS").value;
     return planPlace({text:texts.join(" "),src:sv==="__new"?"":sv});
   };
-  const hint=()=>{d.querySelector("#rvDH").textContent=d.querySelector("#rvD").value==="__auto"?"Sera classé dans : "+planNow().label:""};
-  const count=()=>{hint();const nb=d.querySelectorAll("#rvP input:checked").length,b=d.querySelector("#rvOk");b.textContent=nb?"Créer "+nb+" fiche"+(nb>1?"s":""):"Créer";b.disabled=!nb;d.querySelector("#rvH").textContent=(photoN>1?"Photo "+photoK+" sur "+photoN+" · ":"")+ps.length+" passage"+(ps.length>1?"s":"")+" repéré"+(ps.length>1?"s":"")};
+  const hint=()=>{d.querySelector("#rvDH").textContent=d.querySelector("#rvD").value==="__auto"?"Rangé dans "+planNow().label:""};
+  const count=()=>{hint();const nb=d.querySelectorAll("#rvP input:checked").length,b=d.querySelector("#rvOk");b.textContent=nb?"Créer "+nb+" fiche"+(nb>1?"s":""):"Créer";b.disabled=!nb;d.querySelectorAll("#rvP .pas").forEach(x=>x.classList.toggle("off",!x.querySelector("input").checked));d.querySelector("#rvH").textContent=(photoN>1?"Photo "+photoK+" sur "+photoN+" : ":"")+(ps.length?ps.length+" passage"+(ps.length>1?"s":"")+" repéré"+(ps.length>1?"s":""):"aucun passage repéré")};
   const list=()=>{
     const dbt=ps.map(pasDoubt),all=ps.length&&dbt.every(x=>x.length);
-    d.querySelector("#rvP").innerHTML=(all?'<p class="mu" style="color:#b3261e"><b>Lecture pas assez sûre</b> : aucun passage n’est coché. Reprends la photo plus nette (page à plat, bien éclairée), ou corrige les textes à la main puis coche-les.</p>':"")+(ps.length?ps.map((p,i)=>`<div class="card pas"><label class="chk"><input type="checkbox" data-i="${i}"${dbt[i].length?"":" checked"}><b>Passage ${i+1}${p.pg?` · p. ${esc(p.pg)}`:""}</b></label>${p.suite?'<p class="mu" style="margin:4px 0">Annotation à cheval : la suite a été lue sur la page suivante et réunie ici.</p>':""}${dbt[i].length?`<p class="mu" style="margin:4px 0;color:#b3261e">Lecture douteuse (${dbt[i].join(", ")}) : corrige le texte, puis coche pour créer la fiche.</p>`:""}<textarea data-i="${i}" rows="4">${esc(p.text)}</textarea></div>`).join(""):'<p class="mu">Aucune marque repérée : touche les lignes à garder sur la photo.</p>');
+    d.querySelector("#rvP").innerHTML=(all?'<div class="note">'+ic("warn",20)+'<div class="sp"><b>Lecture pas assez sûre.</b> Reprends la photo, page à plat et bien éclairée. Sinon, corrige le texte puis coche-le.</div></div>':"")+(ps.length?ps.map((p,i)=>`<div class="pas"><label class="chk"><input type="checkbox" data-i="${i}"${dbt[i].length?"":" checked"}><b>Passage ${i+1}${p.pg?`, p. ${esc(p.pg)}`:""}</b></label>${p.suite?'<p class="mu">À cheval sur deux pages : la suite, lue sur la page suivante, est réunie ici.</p>':""}${dbt[i].length?`<p class="mu warn">Lecture douteuse (${dbt[i].join(", ")}). Corrige le texte, puis coche-le.</p>`:""}<textarea data-i="${i}" rows="${Math.min(14,Math.max(3,Math.ceil(p.text.length/36)))}" aria-label="Texte du passage ${i+1}">${esc(p.text)}</textarea></div>`).join(""):'<p class="mu" style="padding:14px 0">Aucune marque repérée. Touche sur la photo les lignes à garder.</p>');
     count();
   };
   draw();list();
@@ -813,9 +816,9 @@ function openReview(R,tid){
     if(e.target.id==="rvS"){const n=d.querySelector("#rvSN");n.hidden=e.target.value!=="__new";if(!n.hidden)n.focus();hint()}
     if(e.target.id==="rvD")hint();
   };
-  d.onclick=e=>{
+  d.onclick=async e=>{
     const b=e.target.closest("[data-r]");if(!b)return;
-    if(b.dataset.r==="close"){d.remove();document.body.style.overflow="";if(photoQ.length)toast("Import arrêté : "+photoQ.length+" photo"+(photoQ.length>1?"s":"")+" non traitée"+(photoQ.length>1?"s":"")+".");photoQ=[];photoN=0;photoR.clear();if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b)}return}
+    if(b.dataset.r==="close"){if(ps.length&&!await ask({title:"Abandonner cette photo ?",text:"Les passages repérés ne seront pas enregistrés.",ok:"Abandonner",danger:1}))return;d.remove();document.body.style.overflow="";if(photoQ.length)toast("Import arrêté : "+photoQ.length+" photo"+(photoQ.length>1?"s":"")+" non traitée"+(photoQ.length>1?"s":"")+".");photoQ=[];photoN=0;photoR.clear();if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b)}return}
     if(b.dataset.r==="book"){pickBook(id=>{d.querySelector("#rvS").innerHTML=srcOpts(id);d.querySelector("#rvSN").hidden=true;hint()});return}
     const t=d.querySelector("#rvT").value,pg=d.querySelector("#rvPg").value.trim();
     let sid=d.querySelector("#rvS").value;
@@ -839,9 +842,8 @@ function afterReview(n,label){
   if(photoN>1){n=photoTot;photoN=0}
   if(photoBook){const b=photoBook;photoBook="";go("#/l/"+b);toast(n+" annotation"+(n>1?"s":"")+" ajoutée"+(n>1?"s":"")+" à la fiche de lecture.",3500);return}
   const d=document.createElement("div");d.className="ov";d.id="sh";
-  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Fiches créées"><div class="h"></div><h2 class="ct" style="margin:0">${n} fiche${n>1?"s":""} créée${n>1?"s":""}</h2><p class="mu" style="margin:0">Classée${n>1?"s":""} dans : ${esc(label)}</p>
-<button class="opt pri" data-o="next"><span class="ico">${ic("cam",24)}</span><span><b>Page suivante</b><small>Même livre, classement automatique</small></span></button>
-<button class="btn" data-o="done">Terminer</button></div>`;
+  d.innerHTML=`<div class="sheet" role="dialog" aria-label="Fiches créées"><div class="h"></div><h2 class="ct">${n} fiche${n>1?"s":""} créée${n>1?"s":""}</h2><p class="mu" style="font-size:15px">Rangée${n>1?"s":""} dans ${esc(label)}</p>
+<div class="acts"><button class="btn" data-o="done">Terminer</button><button class="btn pri" data-o="next">${ic("cam",20)}Page suivante</button></div></div>`;
   d.onclick=e=>{
     if(e.target===d){closeSheet();return}
     const b=e.target.closest("[data-o]");if(!b)return;
@@ -908,39 +910,40 @@ function batchBar(){
   if(!d){d=document.createElement("div");d.id="lot";d.className="noprint";d.setAttribute("role","status");document.body.append(d);
     d.onclick=e=>{const b=e.target.closest("[data-l]");if(!b)return;
       if(b.dataset.l==="open")openBatch();
-      else if(confirm("Arrêter l'import ? Les photos déjà lues seront oubliées."))batchClear()}}
+      else ask({title:"Arrêter l’import ?",text:"Les photos déjà lues seront oubliées.",ok:"Arrêter",danger:1}).then(y=>{if(y)batchClear()})}}
   const run=B.k<B.n,left=B.k?Math.max(1,Math.round(B.ms/B.k*(B.n-B.k)/60000)):0;
-  d.innerHTML=run?`<div class="lt"><b>Photo ${Math.min(B.n,B.k+1)} sur ${B.n}</b><small>${pl(B.cards.length,"annotation")}${left?" · encore "+left+" min environ":""}</small><i><u style="width:${Math.round(100*B.k/B.n)}%"></u></i></div><button class="btn" data-l="stop">Arrêter</button>`
-    :`<div class="lt"><b>${B.cards.length||!B.miss.length?pl(B.cards.length,"annotation")+" à valider":pl(B.miss.length,"photo")+" à vérifier"}</b><small>${pl(B.n,"photo")} lue${B.n>1?"s":""}${B.miss.length?" · "+B.miss.length+" sans annotation":""}</small></div><button class="btn pri" data-l="open">Vérifier</button>`;
+  d.innerHTML=run?`<div class="lt"><b>Photo ${Math.min(B.n,B.k+1)} sur ${B.n}</b><small>${pl(B.cards.length,"annotation")}${left?", encore "+left+" min environ":""}</small><i><u style="width:${Math.round(100*B.k/B.n)}%"></u></i></div><button class="btn" data-l="stop">Arrêter</button>`
+    :`<div class="lt"><b>${B.cards.length||!B.miss.length?pl(B.cards.length,"annotation")+" à valider":pl(B.miss.length,"photo")+" à vérifier"}</b><small>${pl(B.n,"photo")} lue${B.n>1?"s":""}${B.miss.length?", "+B.miss.length+" sans annotation":""}</small></div><button class="btn pri" data-l="open">Vérifier</button>`;
 }
 // écran unique de validation
 function openBatch(){
   const L=B;if(!L)return;const old=document.getElementById("rv");if(old)old.remove();
   if(L.book&&!db.sources.some(s=>s.id===L.book)){if(L.bk&&L.bk.title){db.sources.push(L.bk);save()}else L.book=""} // livre disparu entre-temps : remis, ou à choisir
   const lastT=lsGet("memoLastType")||"arg",bad=L.cards.filter(c=>c.d).length,d=document.createElement("div");d.id="rv";d.className="lotv";
-  d.innerHTML=`<div class="in"><div class="bar"><button class="btn gh" data-r="close">Plus tard</button></div>
-<h1 class="ser">${pl(L.cards.length,"annotation")} · ${pl(L.n,"photo")}</h1>${L.cards.some(c=>c.j)?'<p class="mu" style="margin:4px 0 0">Il y a moins d’annotations que de photos : celles à cheval sur deux pages sont réunies.</p>':""}
-<p class="mu">${bad?`<b style="color:#b3261e">${bad} à vérifier</b> (décochée${bad>1?"s":""}, un mot est douteux). `:""}Corrige si besoin, puis crée tout d'un coup.</p>
-<label class="lbl" for="btD">Classer dans</label><select id="btD"><option value="__auto">Automatique (déduit du contenu)</option>${allSubs().map(x=>`<option value="${x.sub.id}"${x.sub.id===L.tid?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select>
-<div class="g3"><div><label class="lbl" for="btT">Type</label><select id="btT">${TYPES.map(x=>`<option value="${x[0]}"${x[0]===lastT?" selected":""}>${x[1]}</option>`).join("")}</select></div><div><label class="lbl" for="btS">Source</label><select id="btS">${srcOpts(L.book||lsGet("memoLastSrcId")||"").replace(/<option value="__new">.*?<\/option>/,"")}</select></div></div>
-${L.book?"":`<button class="btn pri" data-r="book" style="margin-top:10px">${ic("cam",18)}Choisir le livre de ces pages</button>`}
-<div id="btP">${L.cards.map((c,i)=>`<div class="card pas" data-i="${i}"><div class="row" style="align-items:center;gap:8px"><label class="chk" style="flex:1"><input type="checkbox"${c.on?" checked":""}><b>Annotation ${i+1}</b></label><label class="chk" style="flex:none">p. <input class="bpg" value="${esc(c.pg)}" placeholder="n°" aria-label="Page" inputmode="numeric"></label></div>
-${c.d?`<p class="mu" style="margin:0;color:#b3261e">À vérifier (${esc(c.d)}) : corrige, puis coche.</p>`:""}${c.j?'<p class="mu" style="margin:0">À cheval sur deux pages, réunie.</p>':""}
-<textarea rows="${Math.min(16,Math.max(3,Math.ceil(c.t.length/42)))}">${esc(c.t)}</textarea>
+  d.innerHTML=`<div class="in"><header class="tbar"><button class="back" data-r="close">${ic("back",22)}<span>Plus tard</span></button></header>
+<h1 class="ser">${pl(L.cards.length,"annotation")} dans ${pl(L.n,"photo")}</h1><p class="sub">${L.cards.some(c=>c.j)?"Celles à cheval sur deux pages sont réunies. ":""}Corrige si besoin, puis crée tout d’un coup.</p>
+${bad?`<div class="note">${ic("warn",20)}<div class="sp"><b>${bad} à vérifier.</b> Un mot est douteux : ${bad>1?"elles sont décochées":"elle est décochée"}.</div></div>`:""}
+${L.book?"":`<button class="btn pri fw" data-r="book" style="margin-top:18px">${ic("bookp",20)}Choisir le livre de ces pages</button>`}
+<div id="btP" style="margin-top:8px">${L.cards.map((c,i)=>`<div class="pas" data-i="${i}"><div class="row"><label class="chk" style="flex:1"><input type="checkbox"${c.on?" checked":""}><b>Annotation ${i+1}</b></label><label class="chk" style="flex:none;gap:8px">p. <input class="bpg" value="${esc(c.pg)}" placeholder="n°" aria-label="Page" inputmode="numeric"></label></div>
+${c.d?`<p class="mu warn">À vérifier (${esc(c.d)}). Corrige, puis coche.</p>`:""}${c.j?'<p class="mu">À cheval sur deux pages.</p>':""}
+<textarea rows="${Math.min(16,Math.max(2,Math.ceil(c.t.length/36)))}" aria-label="Texte de l’annotation ${i+1}">${esc(c.t)}</textarea>
 ${c.imgs.length?`<details${c.d?" open":""}><summary>Voir la photo</summary>${c.imgs.map(u=>`<img src="${u}" alt="Extrait de la page" loading="lazy">`).join("")}</details>`:""}</div>`).join("")}</div>
-${L.miss.length?`<h2 class="sec">Photos sans annotation (${L.miss.length})</h2>${L.miss.map((m,i)=>`<div class="card pas"><div class="row" style="align-items:center">${m.img?`<img src="${m.img}" alt="" style="width:64px;margin:0">`:""}<span class="mu" style="flex:1">Photo ${m.i+1} : ${esc(m.why)}</span><button class="btn" data-r="miss" data-i="${i}">Ouvrir</button></div></div>`).join("")}`:""}
-<button class="btn gh" data-r="drop" style="margin-top:12px">Effacer ce qui reste</button>
+${L.miss.length?`<div class="hd"><h2>Photos sans annotation</h2></div><div class="list">${L.miss.map((m,i)=>`<div class="li">${m.img?`<img src="${m.img}" alt="" style="width:46px;border-radius:4px">`:""}<span class="sp"><b>Photo ${m.i+1}</b><small>${esc(m.why)}</small></span><button class="btn s" data-r="miss" data-i="${i}">Ouvrir</button></div>`).join("")}</div>`:""}
+<div class="hd"><h2>Classement</h2></div>
+<label class="lbl" for="btS" style="margin-top:0">Source</label><select id="btS">${srcOpts(L.book||lsGet("memoLastSrcId")||"").replace(/<option value="__new">.*?<\/option>/,"")}</select>
+<div class="g2"><div><label class="lbl" for="btT">Type</label><select id="btT">${TYPES.map(x=>`<option value="${x[0]}"${x[0]===lastT?" selected":""}>${x[1]}</option>`).join("")}</select></div><div><label class="lbl" for="btD">Classer dans</label><select id="btD"><option value="__auto">Automatique</option>${allSubs().map(x=>`<option value="${x.sub.id}"${x.sub.id===L.tid?" selected":""}>${esc(x.theme.name)} › ${esc(x.sub.name)}</option>`).join("")}</select></div></div>
+<button class="btn gh dg" data-r="drop" style="margin:14px 0 0 -10px">Effacer ce qui reste</button>
 <div class="stick"><button class="btn pri" data-r="ok" id="btOk">Créer</button></div></div>`;
   document.body.append(d);document.body.style.overflow="hidden";
   const keep=()=>{d.querySelectorAll("#btP .pas").forEach(e=>{const c=L.cards[+e.dataset.i];c.t=e.querySelector("textarea").value;c.on=e.querySelector("input[type=checkbox]").checked?1:0;c.pg=e.querySelector(".bpg").value.trim()});batchSave()};
   const shut=()=>{d.remove();document.body.style.overflow=""};
-  const count=()=>{const n=d.querySelectorAll("#btP input[type=checkbox]:checked").length,b=d.querySelector("#btOk");b.textContent=n?"Créer "+pl(n,"fiche"):"Créer";b.disabled=!n};
+  const count=()=>{const n=d.querySelectorAll("#btP input[type=checkbox]:checked").length,b=d.querySelector("#btOk");b.textContent=n?"Créer "+pl(n,"fiche"):"Créer";b.disabled=!n;d.querySelectorAll("#btP .pas").forEach(x=>x.classList.toggle("off",!x.querySelector("input[type=checkbox]").checked))};
   count();d.onchange=e=>{if(e.target.type==="checkbox")count();if(e.target.closest("#btP"))keep()};
   d.onclick=async e=>{
     const b=e.target.closest("[data-r]");if(!b)return;const r=b.dataset.r;
     if(r==="close"){keep();shut();return}
     if(r==="book"){pickBook(id=>{L.book=id;L.bk={...db.sources.find(s=>s.id===id)};d.querySelector("#btS").innerHTML=srcOpts(id).replace(/<option value="__new">.*?<\/option>/,"");b.textContent="Livre choisi : "+(L.bk.title||"");b.classList.remove("pri");batchSave()});return}
-    if(r==="drop"){if(confirm("Effacer cet import en attente ? Les fiches déjà créées restent.")){shut();batchClear()}return}
+    if(r==="drop"){if(await ask({title:"Effacer cet import ?",text:"Les fiches déjà créées restent.",ok:"Effacer",danger:1})){shut();batchClear()}return}
     if(r==="miss"){keep();const m=L.miss.splice(+b.dataset.i,1)[0];batchSave();shut();photoBook=L.book;photoN=0;photoQ=[];scanPhoto(L.files[m.i],L.tid);return}
     keep();const on=L.cards.filter(c=>c.on&&c.t.trim());if(!on.length)return;
     // sans numéro de page : gardée à sa place, juste après la dernière page connue (ou avant la suivante)
