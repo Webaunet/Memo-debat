@@ -1,5 +1,5 @@
 // à chaque mise en ligne : V et C ici, ?v= dans index.html
-const V="?v=24",C="memo-v30",F=["./","./index.html","./style.css"+V,"./photo.js"+V,"./book.js"+V,"./vision.js"+V,"./manifest.json","./ic192.png","./ic512.png","./fonts/newsreader.woff2","./fonts/newsreader-italic.woff2","./fonts/inter.woff2"];
+const V="?v=25",C="memo-v31",F=["./","./index.html","./style.css"+V,"./photo.js"+V,"./book.js"+V,"./vision.js"+V,"./manifest.json","./ic192.png","./ic512.png","./fonts/newsreader.woff2","./fonts/newsreader-italic.woff2","./fonts/inter.woff2"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!=="memo-share").map(x=>caches.delete(x)))));self.clients.claim()});
 // partage Android (images, texte, lien) : reçu en POST, mis de côté, puis l'app s'ouvre et le reprend

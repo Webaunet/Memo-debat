@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <div id="app"></div>
@@ -502,6 +502,9 @@ function dictate(cb,btn,cont){
 
 /* ===== Gabarits ===== */
 const cut=(s,n)=>String(s??"").replace(/\s+/g," ").trim().slice(0,n);
+// « Titre : sous-titre », comme l'écrivent les catalogues de livres
+const splitT=t=>{const m=String(t||"").trim().match(/^(.{2,70}?)\s*[:–—]\s+(\S.*)$/);return m?[m[1],m[2][0].toUpperCase()+m[2].slice(1)]:[String(t||"").trim(),""]};
+const shortT=s=>s.kind==="Livre"?splitT(s.title)[0]:s.title;
 const nb=(n,w,p)=>n+" "+(n>1?(p||w+"s"):w);
 const tc=c=>{const t=typeOf(c);return"--c:"+t[2]+";--cd:"+t[3]};
 const OWL=(s,c="")=>`<svg class="owl ${c}" width="${s}" height="${Math.round(s*.805)}" viewBox="0 0 240 193" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M118.7 192.9C118.4 192.6 117.4 191.5 116.3 190.3C109.9 183.2 102.1 176.9 93.6 172.1C91.7 171 86.1 168.2 85.4 168C85.2 167.9 84.6 167.7 84 167.4C77.2 164.2 66.8 161.2 57.4 159.7C50.2 158.5 38.2 157.8 32.7 158.3C31.7 158.4 30 158.6 28.8 158.6C27.7 158.7 26.4 158.8 25.8 158.9C25.3 159 24.4 159.1 23.7 159.2C17.4 160.1 10.9 161.5 3.6 163.6C2.5 163.9 1.3 164.3 1.1 164.4C0.5 164.6 0.2 164.6 0.1 164.3C0 164.1 0.9 159.3 2.1 153.9C2.8 150.7 3 150 3.3 148.6C3.6 147 3.8 146 4.8 141.6C5.1 140 5.5 138.2 5.6 137.5C6.1 135.3 6.4 133.7 6.7 132.5C6.9 131.8 7 130.9 7.1 130.5C7.7 127.4 8.5 123.8 8.7 123.2C8.9 122.7 9.1 122.6 10.3 122.5C15.6 121.8 17.6 121.6 21.8 121.5C28.1 121.3 37.3 121.7 42.1 122.5C42.5 122.5 43.4 122.7 44.1 122.8C45.1 122.9 46.5 123.1 48.4 123.5C48.7 123.5 49.9 123.8 51 124C52.8 124.3 53.5 124.5 56.3 125.1C84.7 131.8 110.3 150.1 117.7 168.9C118.9 171.8 119.4 173.3 119.7 174.6C119.9 175.5 120.6 175.9 120.6 175.1C120.6 174 123.6 166.9 125.2 164.2C127.6 160.2 128.3 159.2 131.3 155.8C140.5 145 152.3 137.1 169 130.4C174 128.4 185.3 125.1 190.5 124.2C191.4 124 192.1 123.9 194 123.5C194.6 123.4 195.6 123.3 196.3 123.2C197 123.1 197.9 123 198.4 122.9C198.9 122.8 199.8 122.7 200.5 122.6C201.2 122.5 202.3 122.4 202.9 122.3C203.5 122.2 204.9 122.1 206 122C207.1 122 208.8 121.8 209.8 121.8C212.2 121.6 217.9 121.6 220.8 121.8C224.4 122 226.9 122.2 228 122.3C228.5 122.4 229.3 122.5 229.7 122.5C230.7 122.5 230.9 122.8 231.2 124.5C231.4 125.2 231.6 126.3 231.8 127C231.9 127.6 232.2 128.8 232.3 129.5C232.5 130.3 232.8 131.5 232.9 132.1C233 132.7 233.3 133.9 233.5 134.6C233.6 135.4 233.9 136.6 234 137.4C234.4 139 235.4 143.7 235.9 145.6C236.1 146.3 236.3 147.6 236.5 148.6C236.9 150.5 237.3 152.4 237.7 153.9C237.8 154.4 238 155.3 238.1 155.9C238.5 157.9 239.1 160.5 239.3 161.4C240 164.6 239.9 164.9 238.3 164.3C237.7 164.1 236.7 163.8 236 163.6C235.4 163.4 234.3 163 233.5 162.8C229.6 161.7 224 160.4 220.3 159.9C219.5 159.7 218.5 159.6 218 159.5C217.6 159.4 216.6 159.3 215.9 159.2C215.2 159.1 214.2 159 213.7 158.9C210.9 158.5 206.9 158.3 200.8 158.3C194 158.3 192.5 158.4 186 159.2C181.1 159.8 174.3 161.2 169.9 162.6C169.2 162.8 167.9 163.2 167 163.4C148.8 168.9 132.5 179.3 122.4 192C121.4 193.2 121.3 193.3 120 193.3C119.2 193.3 119.1 193.3 118.7 192.9ZM120.5 146.4C120.3 146 120.1 145.5 120 145.2C117.1 134.7 107.8 121.9 96.7 113.4C85.4 104.7 68.3 97.5 54.5 95.5C53.3 95.3 52.1 95.1 51.9 95.1C51.2 95 51 94.4 49.9 89.9C46.7 77 47 65.6 50.7 53.5C52.8 46.5 57.2 37.9 61.1 32.9C62.1 31.7 63.9 29.5 64.7 28.7C65.6 27.7 65.7 27.7 64.1 25.9C60.7 21.9 59 19.3 57.6 15.7C56.7 13.5 55.7 9.8 55.7 8.9C55.7 8.6 55.6 7.9 55.5 7.2C55.2 5.7 55.3 0.7 55.7 0.6C55.9 0.6 56.7 1.2 57.7 2.1C64.4 7.8 74.3 12.3 82.2 13L84 13.2L86 12.2C99.2 6 117.3 3.4 131.7 5.7C133.9 6 135 6.2 135.5 6.3C135.8 6.4 137.1 6.7 138.4 6.9C143.8 8.1 149.3 10 153.9 12.3L155.9 13.3L157.4 13.1C166.8 11.7 176 7.5 182.9 1.2C184.2 0 184.3 0 184.4 2.6C184.5 5.6 184 9.8 183.4 11.5C183.3 11.8 183.2 12.2 183.2 12.3C183.2 12.8 181.4 17.2 180.6 18.7C179.4 21 177.6 23.5 175.5 26C174.1 27.6 174.1 27.4 175.6 29C179.7 33.6 183.7 39.6 186.2 44.9C187.8 48.5 189.6 53.1 190.2 55.7C191.2 59.6 191.6 61.3 192 64.8C192.6 69.2 192.7 76.6 192.3 80.6C192.1 81.6 192 83 191.9 83.7C191.6 85.8 189.8 93.9 189.5 94.6C189.4 94.8 189.1 94.9 188.8 95C188.5 95 187.9 95.1 187.5 95.2C187.1 95.3 186.1 95.5 185.2 95.6C182.8 96.1 179.9 96.8 177 97.6C175.7 98 174 98.5 173.3 98.7C169.3 99.9 164 102.1 157.8 105.1C149.6 109.2 140.5 116.3 134.7 122.9C128.7 129.8 125.7 135.1 122.2 144.4C121.1 147.1 121.2 147 121 147C120.9 147 120.6 146.7 120.5 146.4ZM121.6 115.6C121.6 115.4 122 114.4 122.3 113.3C125.8 102 132.7 93.4 141.7 88.8C143.8 87.8 147 86.6 148.5 86.4C149 86.4 149.9 86.3 150.4 86.2C151 86.1 151.9 86 152.5 85.9C153.5 85.7 155.4 85.3 157.6 84.6C174.4 79.2 183.1 59.9 175.6 44.5C170.3 33.7 158.9 27.4 147.1 28.9C134.4 30.6 124.3 40 121 53.1C120.4 55.4 120.4 55.4 119.2 51.5C113.3 32.7 93.3 23.4 76.9 31.8C56.5 42.3 56.9 71.3 77.7 82.4C81.4 84.4 87.7 86.2 91 86.2C94.2 86.2 99.8 87.9 103.6 90C111.4 94.4 116.8 101.6 119.8 111.3C120 112 120.3 113.1 120.5 113.7C120.7 114.4 120.9 115 120.9 115C120.9 115.7 121.4 116.1 121.6 115.6ZM120.8 87.5C120.7 87.4 119.8 86 118.9 84.5C117.6 82.2 114.7 77.7 112.6 74.6C112.1 73.7 112.6 72.8 115.9 68.6C116.3 68.1 117.6 66.5 118.6 65.1C120.7 62.5 120.9 62.3 121.2 62.4C121.8 62.7 130.4 73.5 130.4 74C130.4 74.3 129.7 75.6 126.1 80.9C125 82.5 123.5 84.6 122.9 85.6C121.4 87.8 121.2 88 120.8 87.5ZM91.5 67.9C81.5 66.5 77.2 53.9 84.4 46.8C93.6 37.7 108.8 46 105.9 58.6C104.4 64.8 98.1 68.9 91.5 67.9ZM143.9 67.8C135.1 66.1 131 55.8 136 48.3C140.6 41.3 151.6 41.2 156.7 48C163.6 57.4 155.3 70.1 143.9 67.8Z"/><path fill="#F7D94C" d="M112.4 150.3C112.1 149.9 111.3 149 110.7 148.3C108.4 145.5 102.8 140.1 100 138C99.1 137.3 97.8 136.3 97.1 135.7C94.3 133.5 90 130.7 87 129.2C85.9 128.6 83.8 127.5 82.5 126.8C80 125.4 78.1 124.5 76.4 123.8C75.8 123.5 74.1 122.8 72.6 122.1C71.1 121.5 68.7 120.5 67.3 120C65.9 119.6 63.8 118.8 62.6 118.4C59.3 117.2 50.9 115 48 114.5C47.2 114.4 46.1 114.2 45.7 114.1C40.7 112.9 32.6 111.9 26.4 111.8L23.1 111.7L23.2 110.6C23.2 109.9 23.4 108.7 23.6 107.8C23.8 106.9 24.1 105.7 24.2 105.2C24.5 103.8 24.6 103.8 26.9 103.5C32.9 102.9 38.7 102.8 42.8 103.1C43.9 103.2 46 103.4 47.5 103.5C49 103.7 50.7 103.9 51.3 104C51.9 104.1 53 104.3 53.7 104.4C54.5 104.5 55.6 104.7 56.1 104.8C57.7 105.1 61.1 105.9 63.6 106.7C64.8 107.1 66.3 107.5 67 107.7C69.1 108.3 75.6 111 78.5 112.4C82.7 114.6 88.7 118.2 91.7 120.5C99.5 126.7 106.8 135 110.5 142C111 142.8 111.6 144.1 112 144.8C113.3 147.3 114.3 149.7 114.3 150.4L114.3 151.1L113.7 151.1C113.1 151.1 113 151 112.4 150.3ZM128.2 149.2C128.2 147.3 132.6 139.4 136.5 134.3C148.6 118.6 168.7 107.2 190 104.1C197.6 103 201.8 102.8 208.5 103C216.2 103.3 216.8 103.5 217.1 105.1C218.3 111.7 218.5 113 218.2 113.1C218.1 113.1 215.7 113.2 212.9 113.3C210.1 113.4 207.1 113.6 206.2 113.7C205.4 113.8 203.9 113.9 202.9 114C200.1 114.3 198.3 114.6 194.2 115.3C193.3 115.5 191.9 115.7 191 115.9C188.7 116.3 184.4 117.4 182.2 118.1C181.1 118.5 179.1 119.1 177.7 119.5C172.5 121.2 171.7 121.5 168.4 122.8C162.3 125.3 161.6 125.6 155.4 128.9C146.4 133.7 135.4 142.5 130.1 149C129.4 149.8 129.3 149.9 128.8 149.9L128.2 149.9L128.2 149.2Z"/></svg>`;
@@ -516,7 +519,7 @@ const voidBox=(h,p,b="")=>`<div class="void">${OWL(64)}<h2>${h}</h2><p>${p}</p>$
 function badge(c){return`<span class="ty" style="${tc(c)}">${typeOf(c)[1]}</span>`}
 function starBtn(it,sid){return`<button class="star ${it.star?"on":""}" data-a="star" data-s="${sid}" data-i="${it.id}" aria-label="${it.star?"Retirer de l’antisèche":"Mettre en antisèche"}" aria-pressed="${it.star?"true":"false"}">${ic("star",22)}</button>`}
 // œuvre en italique, puis page ou minutage
-function srcLine(it){const s=srcOf(it),p=pageLabel(it);return s||p?`<div class="src">${relDot(s)}<span>${s?`<i>${esc(s.title)}</i>`:""}${s&&p?", ":""}${esc(p)}</span></div>`:""}
+function srcLine(it){const s=srcOf(it),p=pageLabel(it);return s||p?`<div class="src">${relDot(s)}<span>${s?`<i>${esc(shortT(s))}</i>`:""}${s&&p?", ":""}${esc(p)}</span></div>`:""}
 const tagLine=it=>it.tags&&it.tags.length?`<div class="tg">${it.tags.map(t=>`<span>#${esc(t)}</span>`).join("")}</div>`:"";
 // o.page : dans la fiche d'un livre, le numéro de page remplace l'œuvre ; o.type : type le plus fréquent, inutile à répéter
 function itemCard(it,sid,label,T,o={}){
@@ -526,9 +529,9 @@ function itemCard(it,sid,label,T,o={}){
 // couverture : celle d'Open Library si elle existe, sinon une couverture « maison » (titre, auteur, encre choisie par le titre)
 const INKS=["#1F3A5F","#2B4A3E","#6B2B33","#4A3558","#2A5060","#74491A","#3B424D"];
 function bookCover(s,c=""){
-  const t=s.title||"",n=t.length,w=Math.max(1,...t.split(/[\s’'-]+/).map(x=>x.length)),fs=Math.min(n<11?18:n<34?12.6:n<60?11.2:9.6,142/w);
-  if(c==="xs")return`<span class="cv xs" style="--cv:${INKS[parseInt(hash32(t),36)%INKS.length]}" aria-hidden="true"><span class="cvm">${esc((t.replace(/^(?:de la|de l[’']|du|des|de|les?|la|l[’']|une?|the|an?)\s*(?=\S{2})/i,"")||t).slice(0,1).toUpperCase())}</span></span>`;
-  return`<span class="cv ${c}" lang="fr" style="--cv:${INKS[parseInt(hash32(t),36)%INKS.length]}"><span class="cvt" style="font-size:${fs.toFixed(1)}cqw">${esc(cut(t,90))}</span><span class="cva">${esc(s.author||"")}</span>${s.isbn?`<img src="https://covers.openlibrary.org/b/isbn/${esc(s.isbn)}-M.jpg?default=false" alt="" onerror="this.remove()">`:""}</span>`;
+  const [t,sub]=splitT(s.title),n=t.length+sub.length/3,w=Math.max(1,...t.split(/[\s’'-]+/).map(x=>x.length)),fs=Math.min(n<11?18:n<34?12.6:n<60?11.2:9.6,142/w);
+  if(c==="xs")return`<span class="cv xs" style="--cv:${INKS[parseInt(hash32(s.title||""),36)%INKS.length]}" aria-hidden="true"><span class="cvm">${esc((t.replace(/^(?:de la|de l[’']|du|des|de|les?|la|l[’']|une?|the|an?)\s*(?=\S{2})/i,"")||t).slice(0,1).toUpperCase())}</span></span>`;
+  return`<span class="cv ${c}" lang="fr" style="--cv:${INKS[parseInt(hash32(s.title||""),36)%INKS.length]}"><span class="cvt" style="font-size:${fs.toFixed(1)}cqw"><b>${esc(cut(t,90))}</b>${sub?`<small>${esc(cut(sub,110))}</small>`:""}</span><span class="cva">${esc(s.author||"")}</span>${s.isbn?`<img src="https://covers.openlibrary.org/b/isbn/${esc(s.isbn)}-M.jpg?default=false" alt="" onerror="this.remove()">`:""}</span>`;
 }
 const KIC={Article:"news",Podcast:"pod","Vidéo":"play",Site:"web",Graphique:"chart",Autre:"doc"};
 const srcThumb=s=>s.kind==="Livre"?bookCover(s,"xs"):`<span class="kt">${ic(KIC[s.kind]||"doc",21)}</span>`;
@@ -629,7 +632,7 @@ function readsBlock(){
 const volume=(s,n)=>`<a class="vol" href="#/l/${s.id}" aria-label="${esc(s.title+(s.author?", "+s.author:"")+", "+nb(n,"annotation"))}">${bookCover(s)}<small>${n?nb(n,"annotation"):"À annoter"}</small></a>`;
 function themesBlock(){
   return`<section aria-label="Mes sujets"><div class="hd" style="margin-top:18px"><h2>Mes sujets</h2><button class="lnk" data-a="addTheme">Nouveau thème</button></div>
-${db.themes.map(t=>`<div class="th"><a class="thn" href="#/h/${t.id}">${esc(t.name)}${ic("chev",19)}</a>${t.subs.slice(0,t.subs.length>7?6:7).map(s=>tocRow("#/t/"+s.id,s.name,nItems(s))).join("")||`<button class="lnk" data-a="addSub" data-t="${t.id}">Ajouter un premier sujet</button>`}${t.subs.length>7?`<a class="lnk" href="#/h/${t.id}">${t.subs.length-6} autres sujets</a>`:""}</div>`).join("")||'<p class="mu">Range tes fiches par thème : par exemple « Écologie », puis un sujet à l’intérieur.</p>'}</section>`;
+${db.themes.filter(t=>t.subs.length||nm(t.name)!=="a classer").map(t=>`<div class="th"><a class="thn" href="#/h/${t.id}">${esc(t.name)}${ic("chev",19)}</a>${t.subs.slice(0,t.subs.length>7?6:7).map(s=>tocRow("#/t/"+s.id,s.name,nItems(s))).join("")||`<button class="lnk" data-a="addSub" data-t="${t.id}">Ajouter un premier sujet</button>`}${t.subs.length>7?`<a class="lnk" href="#/h/${t.id}">${t.subs.length-6} autres sujets</a>`:""}</div>`).join("")||'<p class="mu">Range tes fiches par thème : par exemple « Écologie », puis un sujet à l’intérieur.</p>'}</section>`;
 }
 // une annotation à relire, la même toute la journée
 function dailyBlock(){
@@ -696,7 +699,7 @@ function fiche(sid,iid){
   const also=(it.also||[]).map(findSub).filter(Boolean),lk=linksOf(it),at=`data-s="${sid}" data-i="${iid}"`;
   const s=srcOf(it),same=s?allSubs().reduce((n,x)=>n+x.sub.items.filter(i=>i.src===s.id&&i.id!==it.id).length,0):0;
   const nv=navOf(sid,iid),many=nv&&nv.n>1,sl=slideD>0?"slide-n":slideD<0?"slide-p":"";slideD=0;
-  const pv=trail[cur-1]||{h:""},ps=/^#\/[lr]\//.test(pv.h)&&db.sources.find(x=>x.id===pv.h.split("/")[2]),bk=ps?[pv.h,ps.title]:pv.h==="#/"&&pv.q?["#/","Résultats"]:["#/t/"+sid,f.sub.name]; // retour vers la liste d'où l'on vient
+  const pv=trail[cur-1]||{h:""},ps=/^#\/[lr]\//.test(pv.h)&&db.sources.find(x=>x.id===pv.h.split("/")[2]),bk=ps?[pv.h,shortT(ps)]:pv.h==="#/"&&pv.q?["#/","Résultats"]:["#/t/"+sid,f.sub.name]; // retour vers la liste d'où l'on vient
   const pl=pageLabel(it),row=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
   $("#app").innerHTML=`<div class="wrap">
 ${tbar(bk[0],bk[1],`${many?`<span class="pos" aria-live="polite">${nv.k+1} sur ${nv.n}</span>`:""}${moreBtn("ficheMenu",at)}`)}
@@ -705,7 +708,7 @@ ${tbar(bk[0],bk[1],`${many?`<span class="pos" aria-live="polite">${nv.k+1} sur $
 ${media(it.url,tsec(it.page))}${jumpBtn(it)}
 ${it.imgs&&it.imgs.length?`<div class="gal">${it.imgs.map(i=>`<img data-img="${i}" data-a="zoom" alt="Image de la fiche">`).join("")}</div>`:""}
 ${it.cite&&it.cite!==it.text?`<div class="blk"><h2>Citation exacte</h2><p class="cite">« ${esc(it.cite)} »</p></div>`:""}
-${s?`<a class="srcbox" href="${s.kind==="Livre"?"#/l/":"#/r/"}${s.id}">${srcThumb(s)}<span class="sp"><span class="ti">${esc(s.title)}</span><span class="mu">${esc([byline(s,s.kind!=="Livre"),pl].filter(Boolean).join(", "))}</span>${REL[s.rel]?`<span class="mu">${relDot(s)} Source ${REL[s.rel][0].toLowerCase()}</span>`:""}${same?`<span class="mu">${nb(same,"autre fiche","autres fiches")} de cette source</span>`:""}</span>${ic("chev",19)}</a>`:""}
+${s?`<a class="srcbox" href="${s.kind==="Livre"?"#/l/":"#/r/"}${s.id}">${srcThumb(s)}<span class="sp"><span class="ti">${esc(shortT(s))}</span><span class="mu">${esc([byline(s,s.kind!=="Livre"),pl].filter(Boolean).join(", "))}</span>${REL[s.rel]?`<span class="mu">${relDot(s)} Source ${REL[s.rel][0].toLowerCase()}</span>`:""}${same?`<span class="mu">${nb(same,"autre fiche","autres fiches")} de cette source</span>`:""}</span>${ic("chev",19)}</a>`:""}
 ${(pl&&!s)||it.verified||it.url?`<dl class="meta">${pl&&!s?row("Page ou minutage",esc(pl)):""}${it.verified?row("Vérifiée le",`<span${needRev(it)?' class="warn"':""}>${esc(fmtDate(it.verified))}${needRev(it)?", il y a plus de "+revMonths()+" mois":""}</span>`):""}${it.url?row("Lien",safeUrl(it.url)?`<a href="${esc(it.url)}" target="_blank" rel="noopener" style="color:var(--pr)">${esc(cut(it.url.replace(/^https?:\/\/(www\.)?/,""),40))}</a>`:esc(it.url.slice(0,40))):""}</dl>`:""}
 ${needRev(it)?`<button class="btn s" data-a="verNow" ${at} style="margin-top:14px">${ic("cal",18)}Vérifiée aujourd’hui</button>`:""}
 ${it.tags&&it.tags.length?`<div class="chips" style="margin-top:20px">${it.tags.map(t=>`<button class="chip sm" data-a="tag" data-t="${esc(t)}">#${esc(t)}</button>`).join("")}</div>`:""}
@@ -859,7 +862,7 @@ ${passList(items,60000)}`,d=document.createElement("div");d.className="ov noprin
 }
 // « (p. 27) » dans un résumé devient un lien vers l'annotation de cette page
 const hasPage=(it,n)=>{const m=String(it.page||"").match(/\d+/g);if(!m)return false;return n>=+m[0]&&n<=+(m[1]||m[0])};
-const pgLinks=(t,items)=>esc(t).replace(/\((?:pp?\.|pages?)\s*((?:\d+(?:\s*[–-]\s*\d+)?(?:\s*(?:,|;|et)\s*(?:pp?\.\s*)?)?)+)\)/gi,(m,l)=>(l.match(/\d+(?:\s*[–-]\s*\d+)?/g)||[]).map(x=>{const n=parseInt(x),v=x.replace(/\s/g,"");return items.some(i=>hasPage(i[0],n))?`<button class="pgr" data-a="toPage" data-p="${n}" aria-label="Voir l’annotation de la page ${n}">p. ${v}</button>`:"p. "+v}).join(", "));
+const pgLinks=(t,items,par)=>esc(t).replace(/\((?:pp?\.|pages?)\s*((?:\d+(?:\s*[–-]\s*\d+)?(?:\s*(?:,|;|et)\s*(?:pp?\.\s*)?)?)+)\)/gi,(m,l)=>(par?"(":"")+(l.match(/\d+(?:\s*[–-]\s*\d+)?/g)||[]).map(x=>{const n=parseInt(x),v=x.replace(/\s/g,"");return items.some(i=>hasPage(i[0],n))?`<button class="pgr" data-a="toPage" data-p="${n}" aria-label="Voir l’annotation de la page ${n}">p. ${v}</button>`:"p. "+v}).join(", ")+(par?")":""));
 function sumBlock(id,s,items){
   const sm=written(s.sum)?s.sum:null,stale=sm&&sm.h!==sumHash(items),key=typeof gKey==="function"&&gKey();
   if(!items.length)return"";
@@ -869,7 +872,7 @@ function sumBlock(id,s,items){
 <details class="more noprint"><summary>Passages clés, sans résumé</summary><div class="body">${localSummary(items).pts.map(p=>`<p>${esc(p)}</p>`).join("")}</div></details>`;
   const L=[],old=sm.these===true; // ancien format : la thèse était la première idée
   if(sm.these&&!old)L.push(`<p class="these"><span class="hi">${esc(sm.these)}</span></p>`);
-  if(sm.txt)L.push(`<div class="body">${sm.txt.split(/\n+/).filter(Boolean).map(p=>`<p>${pgLinks(p,items)}</p>`).join("")}</div>`);
+  if(sm.txt)L.push(`<div class="body">${sm.txt.split(/\n+/).filter(Boolean).map(p=>`<p>${pgLinks(p,items,1)}</p>`).join("")}</div>`);
   if(sm.pts&&sm.pts.length)L.push(`${sm.txt?'<h3 class="h3">Idées clés</h3>':""}<ul class="ideas">${sm.pts.map(p=>`<li>${pgLinks(p,items)}</li>`).join("")}</ul>`);
   if(sm.kw&&sm.kw.length)L.push(`<div class="tg" style="margin-top:12px">${sm.kw.map(w=>`<span>#${esc(w)}</span>`).join("")}</div>`);
   const who=({gemini:"Gemini",claude:"Claude",colle:"ChatGPT"})[sm.by]||"une IA";
@@ -883,8 +886,8 @@ function readingPage(id){
   const most=k=>{const m=new Map();items.forEach(x=>m.set(k(x),(m.get(k(x))||0)+1));return([...m].sort((a,b)=>b[1]-a[1])[0]||[])[0]};
   const ty=most(x=>x[0].type),at=most(x=>x[1]),lab=(items.find(x=>x[1]===at)||[])[2]; // type et sujet les plus fréquents : dits une seule fois
   navCtx={name:s.title,ids:items.map(x=>[x[1],x[0].id])};
-  $("#app").innerHTML=`<div class="wrap">${tbar("#/s","Bibliothèque",moreBtn("bookMenu",`data-r="${id}"`),s.title)}
-<div class="bkh">${bookCover(s,"lg")}<div class="sp"><h1 class="ser">${esc(s.title)}</h1><p class="sub">${esc(byline(s))}</p>${items.length?`<p class="sub" style="margin-top:4px">${nb(items.length,"annotation")}${P.length?`, p. ${p0}${p1>p0?" à "+p1:""}`:""}</p>`:""}</div></div>
+  $("#app").innerHTML=`<div class="wrap">${tbar("#/s","Bibliothèque",moreBtn("bookMenu",`data-r="${id}"`),splitT(s.title)[0])}
+<div class="bkh">${bookCover(s,"lg")}<div class="sp"><h1 class="ser">${esc(splitT(s.title)[0])}</h1>${splitT(s.title)[1]?`<p class="st">${esc(splitT(s.title)[1])}</p>`:""}<p class="sub">${esc(byline(s))}</p>${items.length?`<p class="sub" style="margin-top:4px">${nb(items.length,"annotation")}${P.length?`, p. ${p0}${p1>p0?" à "+p1:""}`:""}</p>`:""}</div></div>
 <button class="btn pri fw noprint" data-a="readAdd" data-r="${id}">${ic("cam",20)}Photographier des pages</button>
 ${sumBlock(id,s,items)}
 ${items.length?`<div class="hd"><h2>Mes annotations</h2></div><p class="mu">Rangées dans <a href="#/t/${at}" style="color:var(--pr)">${esc(lab)}</a> <button class="pgr noprint" data-a="moveBook" data-r="${id}" style="font-size:14px;margin-left:6px">Déplacer</button></p>
@@ -900,7 +903,7 @@ function moveBook(id){
   const cur=findSub(its[0][1]),vrac=nm(cur.sub.name)==="en vrac";
   const d=sheetBox("sh","Ranger les annotations",`<h2 class="ct">Ranger les annotations</h2><p class="mu">Thème et sujet sont créés s’ils n’existent pas encore.</p>
 <form><label class="lbl" for="mvT" style="margin-top:0">Thème</label><input id="mvT" list="mvL" value="${esc(cur.theme.name)}" autocomplete="off"><datalist id="mvL">${db.themes.map(t=>`<option value="${esc(t.name)}">`).join("")}</datalist>
-<label class="lbl" for="mvS">Sujet</label><input id="mvS" list="mvM" value="${esc(vrac?cut(s.title,60):cur.sub.name)}" autocomplete="off"><datalist id="mvM">${allSubs().map(x=>`<option value="${esc(x.sub.name)}">`).join("")}</datalist>
+<label class="lbl" for="mvS">Sujet</label><input id="mvS" list="mvM" value="${esc(vrac?cut(splitT(s.title)[0],60):cur.sub.name)}" autocomplete="off"><datalist id="mvM">${allSubs().map(x=>`<option value="${esc(x.sub.name)}">`).join("")}</datalist>
 <button class="btn pri fw" style="margin-top:20px">Déplacer ${its.length>1?"les "+its.length+" annotations":"l’annotation"}</button></form>`);
   d.onclick=e=>{if(e.target===d)closeSheet()};
   d.querySelector("form").onsubmit=e=>{
@@ -1138,7 +1141,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="li" href="#/x">${ic("trash",21)}<span class="sp"><b>Corbeille</b><small>Fiches supprimées, gardées 30 jours</small></span><span class="val">${(db.trash||[]).length}</span></a>
 <button class="li" data-a="export">${ic("dl",21)}<span class="sp"><b>Exporter une sauvegarde</b><small>Un fichier de secours avec toutes tes fiches</small></span></button>
 <button class="li" data-a="import">${ic("ul",21)}<span class="sp"><b>Importer une sauvegarde</b><small>Remplace les fiches de cet appareil</small></span></button></div><input id="file" type="file" accept=".json" hidden>
-<p class="fine">Philomathie, mise à jour 24 (24/12)</p></div></div>${tabs("c")}`;
+<p class="fine">Philomathie, mise à jour 25 (24/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1166,7 +1169,7 @@ const placeSel=(id,cur="auto")=>`<div class="place"><label for="${id}">Classer d
 function openSheet(sid){
   closeSheet();
   const cur=sid&&findSub(sid)?sid:"auto",m=location.hash.match(/^#\/l\/(.+)$/),bk=m&&db.sources.find(s=>s.id===m[1]); // depuis la fiche d'un livre : les ajouts vont à ce livre
-  const d=sheetBox("sh","Ajouter",`<h2 class="ct">${bk?`Ajouter à « ${esc(cut(bk.title,40))} »`:"Ajouter"}</h2>
+  const d=sheetBox("sh","Ajouter",`<h2 class="ct">${bk?`Ajouter à « ${esc(cut(shortT(bk),40))} »`:"Ajouter"}</h2>
 <div class="duo"><button class="tile pri" data-o="photo">${ic("cam",27)}<b>Pages annotées au crayon</b></button>${bk?`<button class="tile" data-o="write">${ic("write",27)}<b>Une note sur ce livre</b></button>`:`<button class="tile" data-o="read">${ic("bookp",27)}<b>Un livre à annoter</b></button>`}</div>
 <div class="quad"><button data-o="${bk?"read":"write"}" aria-label="${bk?"Ajouter un autre livre":"Écrire une fiche"}">${ic(bk?"bookp":"write",24)}${bk?"Livre":"Écrire"}</button><button data-o="dict" aria-label="Dicter une fiche">${ic("mic",24)}Dicter</button><button data-o="paste" aria-label="Coller un texte ou un lien">${ic("paste",24)}Coller</button><button data-o="img" aria-label="Image ou graphique">${ic("chart",24)}Image</button></div>
 ${placeSel("shT",cur)}`);
@@ -1342,8 +1345,8 @@ if(auth)syncNow();
 setTimeout(gcImgs,8000);
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
-<script src="photo.js?v=24"></script>
-<script src="book.js?v=24"></script>
-<script src="vision.js?v=24"></script>
+<script src="photo.js?v=25"></script>
+<script src="book.js?v=25"></script>
+<script src="vision.js?v=25"></script>
 </body>
 </html>
