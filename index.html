@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <div id="app"></div>
@@ -916,6 +916,8 @@ function readingPage(id){
 ${sumBlock(id,s,items)}
 ${items.length?`<div class="hd"><h2>Mes annotations</h2>${selLnk("it")}</div><p class="mu">Rangées dans <a href="#/t/${at}" style="color:var(--pr)">${esc(lab)}</a> <button class="pgr noprint" data-a="moveBook" data-r="${id}" style="font-size:14px;margin-left:6px">Déplacer</button></p>
 <div class="flow">${items.map(([i,h,l])=>itemCard(i,h,h===at?"":l,null,{page:1,type:ty})).join("")}</div>`
+:typeof B!=="undefined"&&B&&B.book===id&&B.k<B.n?voidBox("Photos reçues","Les passages repérés s’affichent ici dès que toutes les photos sont lues. L’avancement est indiqué en bas de l’écran.")
+:typeof B!=="undefined"&&B&&B.book===id&&B.cards.length?voidBox(pl(B.cards.length,"annotation")+" à valider","Touche « Vérifier », en bas, pour les relire et les ajouter à cette fiche.")
 :voidBox("Aucune annotation pour l’instant","Prends en photo les pages où tu as tracé un trait dans la marge : les passages arrivent ici, dans l’ordre du livre.")}
 </div>${tabs("s")}`;
   hydrate();
@@ -1274,7 +1276,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="li" href="#/x">${ic("trash",21)}<span class="sp"><b>Corbeille</b><small>Fiches supprimées, gardées 30 jours</small></span><span class="val">${(db.trash||[]).length}</span></a>
 <button class="li" data-a="export">${ic("dl",21)}<span class="sp"><b>Exporter une sauvegarde</b><small>Un fichier de secours avec toutes tes fiches</small></span></button>
 <button class="li" data-a="import">${ic("ul",21)}<span class="sp"><b>Importer une sauvegarde</b><small>Remplace les fiches de cet appareil</small></span></button></div><input id="file" type="file" accept=".json" hidden>
-<p class="fine">Philomathie, mise à jour 26 (24/12)</p></div></div>${tabs("c")}`;
+<p class="fine">Philomathie, mise à jour 27 (27/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1473,8 +1475,8 @@ if(auth)syncNow();
 setTimeout(gcImgs,8000);
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
-<script src="photo.js?v=26"></script>
-<script src="book.js?v=26"></script>
-<script src="vision.js?v=26"></script>
+<script src="photo.js?v=27"></script>
+<script src="book.js?v=27"></script>
+<script src="vision.js?v=27"></script>
 </body>
 </html>

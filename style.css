@@ -338,8 +338,8 @@ summary.li{min-height:58px;font-weight:400}
 .pas details img{display:block;width:100%;margin-top:4px;border:1px solid var(--ln);border-radius:8px}
 #lot{position:fixed;left:12px;right:12px;bottom:calc(var(--tab) + 12px + var(--sb));z-index:6;display:flex;align-items:center;gap:14px;max-width:600px;margin:0 auto;padding:12px 12px 12px 16px;background:var(--sf);border:1px solid var(--ln2);border-radius:14px;box-shadow:0 12px 28px -12px rgba(16,24,38,.4)}
 #lot .lt{flex:1;min-width:0}#lot b{display:block;font-size:15px;font-weight:600}#lot small{display:block;font-size:13.5px;color:var(--mu)}
-#lot i{display:block;height:4px;margin-top:8px;border-radius:2px;background:var(--tint);overflow:hidden}#lot u{display:block;height:100%;border-radius:2px;background:var(--pr);transition:width .4s}
-#lot .btn{flex:none;min-height:44px}
+#lot i{display:block;height:4px;margin-top:8px;border-radius:2px;background:var(--tint);overflow:hidden}#lot u{display:block;height:100%;border-radius:2px;background:var(--pr);transform-origin:0 50%;transform:scaleX(0);will-change:transform}#lot #lotC{margin-top:7px}#lot .col{flex:none;display:flex;flex-direction:column;gap:6px}
+#lot .btn{flex:none;min-height:44px}#lot small[hidden]{display:none}
 .haslot .wrap{padding-bottom:calc(var(--tab) + 150px + var(--sb))}
 .haslot #st{bottom:calc(var(--tab) + 104px + var(--sb))}
 

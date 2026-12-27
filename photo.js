@@ -1,5 +1,7 @@
 /* ===== Photo annotée : repérer les passages marqués (crayon en marge, soulignement, surligneur) ===== */
 let ocrWorker=null,ocrSay=null,scanBusy=false;
+let ocrQuiet=0,ocrStop=null,ocrLive=null,OCR_MUTE=60; // secondes sans nouvelle du lecteur de texte, travail en cours, avant de le déclarer arrêté
+const OCR_GONE="le lecteur de texte ne répond plus";
 // plusieurs photos : file d'attente traitée une par une (validation à chaque photo)
 let photoQ=[],photoN=0,photoK=0,photoTid="auto",photoTot=0;
 let photoPg=0; // dernière page connue : les numéros ne peuvent qu'augmenter d'une photo à l'autre
@@ -35,21 +37,51 @@ function shotOrder(fs){const k=f=>{const m=String(f.name).match(/\d{6,}/g);retur
   return fs.length<2?fs:fs.every(k)&&new Set(fs.map(k)).size===fs.length?[...fs].sort((a,b)=>k(a)<k(b)?-1:1):[...fs].sort((a,b)=>a.lastModified-b.lastModified)}
 function photoStart(fs,tid){fs=shotOrder(fs);if(!fs.length)return;if(fs.length>1){batchStart(fs,tid);return}if(!B)photoR.clear();photoPg=0;photoQ=fs.slice(1);photoN=fs.length;photoK=1;photoTid=tid;photoTot=0;scanPhoto(fs[0],tid)}
 function nextPhoto(){if(!photoQ.length)return false;photoK++;scanPhoto(photoQ.shift(),photoTid);return true}
+// un message d'avancement : écran d'une photo seule (ocrSay) et bandeau de l'import groupé
+function ocrNote(m){if(ocrSay)ocrSay(m);batchStep(m)}
+/* Le lecteur de texte peut se taire pour de bon (mémoire du téléphone, moteur arrêté par Android) : sa réponse n'arrive alors jamais.
+   Tant qu'un travail est en cours, on compte les secondes sans signe de vie, écran allumé ; au-delà de OCR_MUTE, on cesse d'attendre. */
+function ocrGuard(p,kill,msg,max){
+  return new Promise((ok,ko)=>{
+    ocrQuiet=0;
+    const end=()=>{clearInterval(t);if(ocrStop===halt)ocrStop=null},halt=e=>{kill();end();ko(e)};
+    const t=setInterval(()=>{if(document.visibilityState!=="visible")return;ocrQuiet+=5;if(ocrQuiet>=(max||OCR_MUTE))halt(Object.assign(new Error(msg),{mute:1}))},5000);
+    ocrStop=halt;p.then(v=>{end();ok(v)},e=>{end();ko(e)});
+  });
+}
+function ocrKill(w){if(!w||w.dead)return;w.dead=1;try{w.terminate()}catch(e){}if(ocrLive===w){ocrLive=null;ocrWorker=null}}
+// arrêt demandé : la lecture en cours échoue tout de suite et le moteur est libéré
+function ocrAbort(){const s=ocrStop;if(s)s(new Error("lecture arrêtée"));if(ocrLive)ocrKill(ocrLive);else ocrWorker=null}
 async function getOcr(){
-  if(!window.Tesseract){
-    if(ocrSay)ocrSay("Chargement du lecteur de texte (1re fois, ~10 Mo)…");
-    await new Promise((ok,ko)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";s.onload=ok;s.onerror=()=>{s.remove();ko(new Error("connexion requise pour la 1re utilisation"))};document.head.append(s)});
-  }
-  if(!ocrWorker)ocrWorker=(async()=>{
-    const w=await Tesseract.createWorker("fra",1,{logger:m=>{if(m.status==="recognizing text"&&ocrSay)ocrSay("Lecture de la page… "+Math.round(m.progress*100)+" %"+(window.ocrExtra||""))}});
-    await w.setParameters({tessedit_pageseg_mode:"3"});
-    return w;
-  })();
-  try{return await ocrWorker}catch(e){ocrWorker=null;throw e}
+  if(ocrLive&&ocrWorker)return ocrLive;
+  try{
+    if(!window.Tesseract){
+      ocrNote("Chargement du lecteur de texte (1re fois, ~10 Mo)…");
+      await new Promise((ok,ko)=>{const s=document.createElement("script"),no=m=>{clearTimeout(t);s.remove();ko(new Error(m))},t=setTimeout(()=>no("le lecteur de texte met trop de temps à se charger"),45000);
+        s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";s.onload=()=>{clearTimeout(t);ok()};s.onerror=()=>no("le lecteur de texte n’a pas pu se charger (connexion requise)");document.head.append(s)});
+    }
+    let me=ocrWorker;
+    if(!me){
+      const drop=w=>{try{w.terminate()}catch(e){}throw new Error("lecture arrêtée")}; // arrêt demandé entre-temps : on ne l'attend plus
+      me=ocrWorker=(async()=>{
+        const w=await Tesseract.createWorker("fra",1,{errorHandler:()=>{},logger:m=>{ocrQuiet=0;if(m.status==="recognizing text")ocrNote("Lecture de la page… "+Math.round(m.progress*100)+" %"+(window.ocrExtra||""))}});
+        if(ocrWorker!==me)drop(w);
+        await w.setParameters({tessedit_pageseg_mode:"3"});
+        if(ocrWorker!==me)drop(w);
+        ocrLive=w;return w;
+      })();
+      me.catch(()=>{if(ocrWorker===me)ocrWorker=null});
+    }
+    // connexion lente : on cesse d'attendre (l'import se met en pause), mais le chargement continue ; « Reprendre » le retrouve
+    return await ocrGuard(me,()=>{},"le lecteur de texte met trop de temps à démarrer",2*OCR_MUTE);
+  }catch(e){throw Object.assign(e instanceof Error?e:new Error(String(e&&e.message||e)),{load:1})}
 }
 let ocrChain=Promise.resolve();
 function ocrAt(wk,psm,img,out){
-  const r=ocrChain.then(async()=>{await wk.setParameters({tessedit_pageseg_mode:String(psm)});try{return out?await wk.recognize(img,{},out):await wk.recognize(img)}finally{await wk.setParameters({tessedit_pageseg_mode:"3"})}});
+  const r=ocrChain.then(()=>{
+    if(!wk||wk.dead)throw Object.assign(new Error(OCR_GONE),{mute:1});
+    return ocrGuard((async()=>{await wk.setParameters({tessedit_pageseg_mode:String(psm)});try{return out?await wk.recognize(img,{},out):await wk.recognize(img)}finally{await wk.setParameters({tessedit_pageseg_mode:"3"})}})(),()=>ocrKill(wk),OCR_GONE);
+  });
   ocrChain=r.catch(()=>{});return r;
 }
 const med=a=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
@@ -665,7 +697,7 @@ function sideways(px,W,H){
 }
 function turn(cv,q){const c=document.createElement("canvas"),o=q%2;c.width=o?cv.height:cv.width;c.height=o?cv.width:cv.height;const g=c.getContext("2d",{willReadFrequently:true});g.translate(c.width/2,c.height/2);g.rotate(q*Math.PI/2);g.drawImage(cv,-cv.width/2,-cv.height/2);g.setTransform(1,0,0,1,0,0);return c}
 async function readPhoto(file,say){
-    const bmp=await createImageBitmap(file);
+    const bmp=await new Promise((ok,ko)=>{const t=setTimeout(()=>ko(new Error("photo trop longue à ouvrir")),60000);createImageBitmap(file).then(v=>{clearTimeout(t);ok(v)},e=>{clearTimeout(t);ko(e)})});
     const sc=Math.min(1,2200/Math.max(bmp.width,bmp.height));let W=Math.round(bmp.width*sc),H=Math.round(bmp.height*sc);
     let cv=document.createElement("canvas");cv.width=W;cv.height=H;
     const cx=cv.getContext("2d",{willReadFrequently:true});cx.drawImage(bmp,0,0,W,H);if(bmp.close)bmp.close();
@@ -707,7 +739,7 @@ async function readPhoto(file,say){
 const photoR=new Map();let readChain=Promise.resolve();
 function photoRead(file){
   let r=photoR.get(file);
-  if(!r){r=readChain.then(()=>readPhoto(file,m=>{if(ocrSay)ocrSay(m)})).then(R=>{R.page=pageNum(R.cols);return R});readChain=r.catch(()=>{});photoR.set(file,r)}
+  if(!r){r=readChain.then(async()=>{await batchMark(file);try{return await readPhoto(file,ocrNote)}finally{batchMark(file,1)}}).then(R=>{R.page=pageNum(R.cols);return R});readChain=r.catch(()=>{});photoR.set(file,r)}
   return r;
 }
 const glue=(a,b)=>/\p{L}[-‐]$/u.test(a)&&/^\p{Ll}/u.test(b)?a.slice(0,-1)+b:a+" "+b;
@@ -858,8 +890,21 @@ let B=null,_ldb=null,wakeL=null;
 const ldb=()=>_ldb||(_ldb=new Promise((ok,ko)=>{const r=indexedDB.open("memo-lot",1);r.onupgradeneeded=()=>r.result.createObjectStore("x",{keyPath:"id"});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)}));
 const ldo=async(mode,fn)=>{const d=await ldb();return new Promise((ok,ko)=>{const t=d.transaction("x",mode),q=fn(t.objectStore("x"));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>ko(t.error)})};
 const pl=(n,w)=>n+" "+w+(n>1?"s":"");
-async function batchSave(){if(!B)return;const{files,run,...st}=B;try{await ldo("readwrite",s=>s.put({id:"st",...st}))}catch(e){}}
-async function batchClear(){B=null;photoR.clear();wake(false);batchBar();try{await ldo("readwrite",s=>s.clear())}catch(e){}}
+async function batchSave(){if(!B)return;const{files,run,step,halt,again,...st}=B;try{await ldo("readwrite",s=>s.put({id:"st",...st}))}catch(e){}}
+// L'appli peut se fermer d'un coup en pleine lecture (mémoire du téléphone) : la photo en cours est notée avant, effacée après.
+// Fermée deux fois sur la même photo : elle est mise de côté au lieu de bloquer tout l'import.
+async function batchMark(file,done){
+  const L=B,j=L&&L.run?L.files.indexOf(file):-1;if(j<0)return;
+  if(done){if(L.rd===j){L.rd=-1;L.rdN=0}return}
+  L.rdN=L.rd===j?(L.rdN||0)+1:1;L.rd=j;
+  if(L.rdN>2)throw Object.assign(new Error("lecture interrompue deux fois"),{twice:1});
+  await batchSave();
+}
+// étape en cours, affichée dans le bandeau : on voit que la lecture avance
+function batchStep(m){if(!B||!B.run)return;B.step=String(m||"").replace(/ \(1re fois[^)]*\)/,"");const e=document.getElementById("lotS");if(e)e.textContent=B.step||"Préparation…"}
+async function batchClear(){const L=B;B=null;photoR.clear();wake(false);batchBar();if(L&&L.run)ocrAbort();
+  try{if(L&&L.book&&location.hash==="#/l/"+L.book&&!document.getElementById("rv"))redraw()}catch(e){}
+  try{await ldo("readwrite",s=>s.clear())}catch(e){}}
 function wake(on){ // écran allumé pendant la lecture (Android met la page en pause quand il s'éteint)
   if(!on){if(wakeL){wakeL.release().catch(()=>{});wakeL=null}return}
   if(!wakeL&&navigator.wakeLock)navigator.wakeLock.request("screen").then(l=>{wakeL=l;l.addEventListener("release",()=>{if(wakeL===l)wakeL=null})}).catch(()=>{});
@@ -870,6 +915,7 @@ async function batchStart(fs,tid){
   if(B&&B.book!==book){toast("Un autre import est en attente : termine-le d'abord.",4500);if(!B.run)openBatch();return}
   if(!B)B={book,bk:book?{...db.sources.find(s=>s.id===book)}:null,tid,files:[],n:0,k:0,pg:0,cards:[],miss:[],skips:{},ms:0};
   const from=B.n;B.files.push(...fs);B.n=B.files.length;batchSave();batchRun();
+  try{if(book&&location.hash==="#/l/"+book)redraw()}catch(e){}
   // copie des photos sur le téléphone, une par une
   const L=B;for(let i=from;i<L.n&&B===L;i++)try{await ldo("readwrite",s=>s.put({id:"f"+i,f:new Blob([L.files[i]],{type:L.files[i].type||"image/jpeg"})}))}catch(e){break}
 }
@@ -882,7 +928,7 @@ function passCrop(R,p){
 }
 function shrink(cv,x,y,w,h,max){const k=Math.min(1,max/w),c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));c.getContext("2d").drawImage(cv,x,y,w,h,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.6)}
 async function batchRun(){
-  const L=B;if(!L||L.run)return;L.run=1;wake(true);batchBar();
+  const L=B;if(!L||L.run)return;L.run=1;L.halt="";L.step="";wake(true);batchBar();
   while(B===L&&L.k<L.n){
     const i=L.k,f=L.files[i],t0=Date.now();
     try{
@@ -890,18 +936,23 @@ async function batchRun(){
       if(i in L.skips){R.skip=1;if(L.skips[i])R.page=L.skips[i]}
       else if(+R.page&&+R.page<=L.pg)R.page="";
       if(!R.cols.length)throw new Error("texte illisible");
-      await joinNext(R,L.files.slice(i+1),()=>{});if(B!==L)return;
+      await joinNext(R,L.files.slice(i+1),batchStep);if(B!==L)return;
       for(let j=i+1;j<L.n;j++){const q=photoR.get(L.files[j]);if(!q)break;const N=await q.catch(()=>null);if(!N||!N.skip)break;L.skips[j]=N.page||""}
       L.pg=Math.max(L.pg,+R.page||0);
       const ps=passOf(R);
       for(const p of ps){const d=pasDoubt(p);L.cards.push({i,t:p.text,pg:p.pg||R.page||"",d:d.join(", "),on:d.length?0:1,j:p.suite?1:0,imgs:[passCrop(R,p),...(p.suite?R.join.imgs:[])].filter(Boolean)})}
       if(!ps.length&&!R.skip)L.miss.push({i,why:"aucune annotation repérée",img:shrink(R.cv,0,0,R.cv.width,R.cv.height,300)});
-    }catch(e){if(B!==L)return;L.miss.push({i,why:"photo illisible",img:""})}
-    photoR.delete(f);L.k++;L.ms+=Date.now()-t0;batchBar();await batchSave();
+    }catch(e){if(B!==L)return;
+      e=e||{};photoR.delete(f);
+      if(e.load){ // lecteur de texte absent : rien n'est perdu, l'import attend
+        const m=String(e.message||"lecteur de texte indisponible");L.run=0;L.rd=-1;L.rdN=0;L.step="";L.halt=m.charAt(0).toUpperCase()+m.slice(1)+". Touche « Reprendre » une fois la connexion revenue.";wake(false);batchBar();batchSave();return}
+      if(e.mute&&!L.again){L.again=1;batchStep("Le lecteur de texte ne répondait plus : je le relance…");continue} // une seconde chance, avec un moteur neuf
+      L.miss.push({i,why:e.twice?"lecture interrompue deux fois : ouvre cette photo seule":e.mute?"le lecteur de texte s’est arrêté deux fois sur cette photo":"photo illisible",img:""})}
+    L.again=0;photoR.delete(f);L.k++;L.ms+=Date.now()-t0;L.step="";lsSet("memoPhotoMs",String(Math.round(L.ms/L.k)));batchBar();await batchSave();
   }
   if(B!==L)return;
   L.run=0;wake(false);batchBar();
-  if(!document.getElementById("rv")&&!document.getElementById("sh")&&!document.getElementById("bk")&&location.hash===(L.book?"#/l/"+L.book:"#/"))openBatch();
+  if(!document.getElementById("rv")&&!document.getElementById("sh")&&!document.getElementById("bk")&&location.hash===(L.book?"#/l/"+L.book:"#/")){try{if(L.book)redraw()}catch(e){}openBatch()}
 }
 // bandeau au-dessus des onglets
 function batchBar(){
@@ -910,10 +961,25 @@ function batchBar(){
   if(!d){d=document.createElement("div");d.id="lot";d.className="noprint";d.setAttribute("role","status");document.body.append(d);
     d.onclick=e=>{const b=e.target.closest("[data-l]");if(!b)return;
       if(b.dataset.l==="open")openBatch();
+      else if(b.dataset.l==="go")batchRun();
       else ask({title:"Arrêter l’import ?",text:"Les photos déjà lues seront oubliées.",ok:"Arrêter",danger:1}).then(y=>{if(y)batchClear()})}}
-  const run=B.k<B.n,left=B.k?Math.max(1,Math.round(B.ms/B.k*(B.n-B.k)/60000)):0;
-  d.innerHTML=run?`<div class="lt"><b>Photo ${Math.min(B.n,B.k+1)} sur ${B.n}</b><small>${pl(B.cards.length,"annotation")}${left?", encore "+left+" min environ":""}</small><i><u style="width:${Math.round(100*B.k/B.n)}%"></u></i></div><button class="btn" data-l="stop">Arrêter</button>`
-    :`<div class="lt"><b>${B.cards.length||!B.miss.length?pl(B.cards.length,"annotation")+" à valider":pl(B.miss.length,"photo")+" à vérifier"}</b><small>${pl(B.n,"photo")} lue${B.n>1?"s":""}${B.miss.length?", "+B.miss.length+" sans annotation":""}</small></div><button class="btn pri" data-l="open">Vérifier</button>`;
+  const L=B,mode=L.halt?"halt":L.k<L.n?"run":"done";
+  if(mode==="run"){
+    if(d.dataset.m!=="run"){d.dataset.m="run";d.dataset.k="";d.innerHTML=`<div class="lt"><b></b><small id="lotS"></small><i><u></u></i><small id="lotC" hidden></small></div><button class="btn" data-l="stop">Arrêter</button>`}
+    const n=L.cards.length,ms=L.k?L.ms/L.k*(L.n-L.k):0,left=ms<50000?"encore moins d’une minute":"encore "+Math.round(ms/60000)+" min environ",c=d.querySelector("#lotC");
+    d.querySelector("b").textContent=`Photo ${Math.min(L.n,L.k+1)} sur ${L.n}`;
+    d.querySelector("#lotS").textContent=L.step||"Préparation…";
+    c.hidden=!L.k;c.textContent=L.k?(n?pl(n,"annotation")+" trouvée"+(n>1?"s":""):"Pas encore d’annotation")+", "+left:"";
+    // la barre avance d'elle-même pendant la lecture d'une photo (durée estimée d'après les précédentes), même quand le téléphone calcule
+    if(d.dataset.k!==L.k+"/"+L.n){d.dataset.k=L.k+"/"+L.n;
+      const u=d.querySelector("u"),a=L.k/L.n,still=matchMedia("(prefers-reduced-motion:reduce)").matches,T=Math.min(600,Math.max(8,Math.round(1.5*(L.k?L.ms/L.k:+lsGet("memoPhotoMs")||40000)/1000)));
+      u.style.transition="none";u.style.transform=`scaleX(${a})`;
+      if(!still){u.getBoundingClientRect();u.style.transition=`transform ${T}s cubic-bezier(.15,.55,.35,1)`;u.style.transform=`scaleX(${(L.k+.92)/L.n})`}}
+    return;
+  }
+  d.dataset.m=mode;
+  d.innerHTML=mode==="halt"?`<div class="lt"><b>Import en pause</b><small>${esc(L.halt)}</small></div><div class="col"><button class="btn pri" data-l="go">Reprendre</button><button class="btn gh" data-l="stop">Arrêter</button></div>`
+    :`<div class="lt"><b>${L.cards.length||!L.miss.length?pl(L.cards.length,"annotation")+" à valider":pl(L.miss.length,"photo")+" à vérifier"}</b><small>${pl(L.n,"photo")} lue${L.n>1?"s":""}${L.miss.length?", "+L.miss.length+" sans annotation":""}</small></div><button class="btn pri" data-l="open">Vérifier</button>`;
 }
 // écran unique de validation
 function openBatch(){
