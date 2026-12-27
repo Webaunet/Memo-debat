@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
 <div id="app"></div>
@@ -204,7 +204,7 @@ async function flushImages(){
     const tk=await token();
     for(const r of await idbAll()){
       if(r.up)continue;
-      const x=await fetch(SB_URL+"/storage/v1/object/memo-img/"+auth.user.id+"/"+r.id+".jpg",{method:"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+tk,"Content-Type":"image/jpeg","x-upsert":"true"},body:r.blob});
+      const x=await fetch(SB_URL+"/storage/v1/object/memo-img/"+auth.user.id+"/"+r.id+".jpg",{method:"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+tk,"Content-Type":"image/jpeg","x-upsert":"true"},body:r.blob,signal:tmo(90000)});
       if(!x.ok)throw new Error("HTTP "+x.status);
       r.up=1;await idbPut(r);
     }
@@ -215,7 +215,7 @@ async function imgUrl(id){
   let r=null;try{r=await idbGet(id)}catch(e){}
   if(!r&&auth){
     try{
-      const tk=await token(),x=await fetch(SB_URL+"/storage/v1/object/authenticated/memo-img/"+auth.user.id+"/"+id+".jpg",{headers:{apikey:SB_KEY,Authorization:"Bearer "+tk}});
+      const tk=await token(),x=await fetch(SB_URL+"/storage/v1/object/authenticated/memo-img/"+auth.user.id+"/"+id+".jpg",{headers:{apikey:SB_KEY,Authorization:"Bearer "+tk},signal:tmo(60000)});
       if(x.ok){r={id,blob:await x.blob(),up:1,t:Date.now()};try{await idbPut(r)}catch(e){}}
     }catch(e){}
   }
@@ -435,7 +435,7 @@ async function sb(path,{method="GET",body,token,prefer}={}){
   const h={apikey:SB_KEY,"Content-Type":"application/json"};
   if(token)h.Authorization="Bearer "+token;
   if(prefer)h.Prefer=prefer;
-  let r;try{r=await fetch(SB_URL+path,{method,headers:h,body:body?JSON.stringify(body):undefined})}
+  let r;try{r=await fetch(SB_URL+path,{method,headers:h,body:body?JSON.stringify(body):undefined,signal:tmo(30000)})}
   catch(x){const e=new Error(navigator.onLine?"Serveur de synchro injoignable (projet Supabase en pause ou bloqué ?)":"Pas de connexion internet");e.net=1;throw e}
   const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}
   if(!r.ok){const e=new Error((j&&(j.msg||j.error_description||j.message||j.error))||("HTTP "+r.status));e.status=r.status;throw e}
@@ -522,6 +522,10 @@ function dictate(cb,btn,cont){
 
 /* ===== Gabarits ===== */
 const cut=(s,n)=>String(s??"").replace(/\s+/g," ").trim().slice(0,n);
+// coupe entre deux mots, avec points de suspension (texte affiché)
+const cutW=(s,n)=>{s=cut(s,1e5);if(s.length<=n)return s;const t=s.slice(0,n),i=t.lastIndexOf(" ");return(i>n*.6?t.slice(0,i):t).replace(/[\s,;:.«(–—-]+$/,"")+"…"};
+// délai maximal d'un appel réseau : une connexion qui se fige ne bloque plus la synchro
+const tmo=ms=>typeof AbortSignal!=="undefined"&&AbortSignal.timeout?AbortSignal.timeout(ms):undefined;
 // « Titre : sous-titre », comme l'écrivent les catalogues de livres
 const splitT=t=>{const m=String(t||"").trim().match(/^(.{2,70}?)\s*[:–—]\s+(\S.*)$/);return m?[m[1],m[2][0].toUpperCase()+m[2].slice(1)]:[String(t||"").trim(),""]};
 const shortT=s=>s.kind==="Livre"?splitT(s.title)[0]:s.title;
@@ -750,7 +754,7 @@ function linkSheet(sid,iid){
 <div id="lr" class="stack" style="margin:0;gap:8px"></div>`);
   const has=new Set(linksOf(L.it).map(x=>x.it.id));
   const show=()=>{const v=$("#lq").value.trim(),r=(v?search(v):allSubs().flatMap(x=>x.sub.items.map(i=>[i,x.sub.id,x.theme.name+" › "+x.sub.name])).sort((a,b)=>String(b[0].u||"").localeCompare(String(a[0].u||"")))).filter(x=>x[0].id!==iid&&!has.has(x[0].id)).slice(0,30);
-    $("#lr").innerHTML=r.map(x=>`<button class="opt" data-l="${x[0].id}"><span><b>${esc(cut(x[0].text||x[0].url,90))}</b><small>${esc(x[2])}</small></span></button>`).join("")||'<p class="mu">Aucune fiche.</p>'};
+    $("#lr").innerHTML=r.map(x=>`<button class="opt" data-l="${x[0].id}"><span><b>${esc(cutW(x[0].text||x[0].url,90))}</b><small>${esc(x[2])}</small></span></button>`).join("")||'<p class="mu">Aucune fiche.</p>'};
   d.onclick=e=>{
     if(e.target===d){closeSheet();return}
     const b=e.target.closest("[data-l]");if(!b)return;
@@ -762,7 +766,7 @@ const HK=["type","text","cite","src","page","verified","url","tags"];
 function histSheet(sid,iid){
   const L=locate(iid);if(!L||!(L.it.hist||[]).length)return;closeSheet();
   const d=sheetBox("sh","Versions précédentes",`<h2 class="ct">Versions précédentes</h2>
-${L.it.hist.map((h,k)=>`<div class="card"><p class="mu">${esc(new Date(h.at).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"}))}</p><p class="txt">${esc(cut(h.text||h.url||"",400))}</p><button class="btn s" data-k="${k}">Restaurer cette version</button></div>`).join("")}`);
+${L.it.hist.map((h,k)=>`<div class="card"><p class="mu">${esc(new Date(h.at).toLocaleString("fr-FR",{dateStyle:"long",timeStyle:"short"}))}</p><p class="txt">${esc(cutW(h.text||h.url||"",400))}</p><button class="btn s" data-k="${k}">Restaurer cette version</button></div>`).join("")}`);
   d.onclick=e=>{
     if(e.target===d){closeSheet();return}
     const b=e.target.closest("[data-k]");if(!b)return;
@@ -1276,7 +1280,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="li" href="#/x">${ic("trash",21)}<span class="sp"><b>Corbeille</b><small>Fiches supprimées, gardées 30 jours</small></span><span class="val">${(db.trash||[]).length}</span></a>
 <button class="li" data-a="export">${ic("dl",21)}<span class="sp"><b>Exporter une sauvegarde</b><small>Un fichier de secours avec toutes tes fiches</small></span></button>
 <button class="li" data-a="import">${ic("ul",21)}<span class="sp"><b>Importer une sauvegarde</b><small>Remplace les fiches de cet appareil</small></span></button></div><input id="file" type="file" accept=".json" hidden>
-<p class="fine">Philomathie, mise à jour 27 (27/12)</p></div></div>${tabs("c")}`;
+<p class="fine">Philomathie, mise à jour 28 (27/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1475,8 +1479,8 @@ if(auth)syncNow();
 setTimeout(gcImgs,8000);
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
-<script src="photo.js?v=27"></script>
-<script src="book.js?v=27"></script>
-<script src="vision.js?v=27"></script>
+<script src="photo.js?v=28"></script>
+<script src="book.js?v=28"></script>
+<script src="vision.js?v=28"></script>
 </body>
 </html>

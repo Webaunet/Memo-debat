@@ -12,6 +12,8 @@ function askFile(cam,multi,cb){
   i.onchange=()=>{const fs=[...i.files];i.remove();if(fs.length)cb(fs)};i.click();
 }
 function pickPhoto(tid){
+  // le lecteur de texte se prépare pendant qu'on choisit les photos
+  if(navigator.onLine!==false||window.Tesseract)getOcr().catch(()=>{});
   closeSheet();const shots=[],d=document.createElement("div");d.className="ov";d.id="sh";
   const urls=new Map(),see=f=>{if(!urls.has(f))urls.set(f,URL.createObjectURL(f));return urls.get(f)};
   const draw=()=>{const n=shots.length,s=n>1?"s":"";

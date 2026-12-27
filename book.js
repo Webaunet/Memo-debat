@@ -79,7 +79,7 @@ async function detectISBN(cv){
 /* --- Open Library --- */
 const olData=(v,isbn)=>({title:v.title||"",author:(v.authors||[]).map(a=>a.name).filter(Boolean).slice(0,2).join(", "),year:(String(v.publish_date||"").match(/\d{4}/)||[""])[0],isbn,subjects:(v.subjects||[]).map(s=>s.name||s).slice(0,15),url:v.url?String(v.url).replace(/^http:/,"https:"):""});
 const olDoc=d=>({title:d.title||"",author:(d.author_name||[]).slice(0,2).join(", "),year:d.first_publish_year||"",isbn:(d.isbn||[]).map(isbnOk).find(Boolean)||"",subjects:(d.subject||[]).slice(0,15),url:""});
-async function olJson(u){const r=await fetch(u);if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
+async function olJson(u){const r=await fetch(u,{signal:tmo(15000)});if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}
 async function olISBN(isbn){
   try{const j=await olJson(OLB+"/api/books?bibkeys=ISBN:"+isbn+"&format=json&jscmd=data"),v=j["ISBN:"+isbn];if(v&&v.title)return olData(v,isbn)}catch(e){if(e instanceof TypeError)throw e}
   const j=await olJson(OLB+"/search.json?isbn="+isbn+"&limit=1&fields=title,author_name,first_publish_year,isbn,subject");

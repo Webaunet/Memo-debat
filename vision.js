@@ -48,7 +48,7 @@ function pickModel(list){
 
 async function healModel(){
   try{
-    const r=await fetch(GAPI+"models?pageSize=200",{headers:{"x-goog-api-key":gKey()}}),j=await r.json(),m=pickModel(j.models);
+    const r=await fetch(GAPI+"models?pageSize=200",{headers:{"x-goog-api-key":gKey()},signal:tmo(15000)}),j=await r.json(),m=pickModel(j.models);
     if(m){try{localStorage.setItem(GM,m)}catch(e){}return m}
   }catch(e){}
   return"";
