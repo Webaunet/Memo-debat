@@ -352,6 +352,7 @@ body[data-sel=it] .skt[data-k]::after{content:"";position:absolute;top:8px;right
 .pas .mu{margin:2px 0 8px}
 .pas .bpg{width:78px;min-height:40px;padding:6px 10px;font-size:15px;text-align:center}
 .pas summary{min-height:44px;justify-content:flex-start;color:var(--pr);font-size:14.5px}
+.pas .fgi{display:block;max-width:100%;max-height:340px;margin:8px 0 10px;border:1px solid var(--ln);border-radius:8px;background:#fff}.pas.fg textarea,.pas .fgi+textarea{min-height:56px}
 .pas details img{display:block;width:100%;margin-top:4px;border:1px solid var(--ln);border-radius:8px}
 #lot{position:fixed;left:12px;right:12px;bottom:calc(var(--tab) + 12px + var(--sb));z-index:6;display:flex;align-items:center;gap:14px;max-width:600px;margin:0 auto;padding:12px 12px 12px 16px;background:var(--sf);border:1px solid var(--ln2);border-radius:14px;box-shadow:0 12px 28px -12px rgba(16,24,38,.4)}
 #lot .lt{flex:1;min-width:0}#lot b{display:block;font-size:15px;font-weight:600}#lot small{display:block;font-size:13.5px;color:var(--mu)}

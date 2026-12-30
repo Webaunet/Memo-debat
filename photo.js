@@ -534,6 +534,48 @@ function pageNum(cols){
   }
   return bas;
 }
+/* Dessins et schémas d'une page : un grand blanc entre deux lignes de texte, avec de l'encre dedans.
+   Marqué (m) s'il est longé par un trait de la marge, ou par un trait de crayon tracé à côté de lui (crochet, accolade, trait) :
+   haut, étroit, au bord du dessin, plus pâle que l'encre d'imprimerie. Les autres restent proposés : on les touche pour les garder. */
+function findFigs(n,W,H,cols){
+  const figs=[],DBG=self.__mdbg;
+  for(const C of cols){
+    const lh=C.lh,Ls=[...C.lines].sort((a,b)=>a.y0-b.y0);if(Ls.length<2)continue;
+    const X0=Math.max(0,Math.round(C.Lf-1.8*lh)),X1=Math.min(W,Math.round(C.R+1.8*lh)),w=X1-X0;if(w<4*lh)continue;
+    const ink=[];for(const L of Ls.slice(0,14))for(const wd of L.ws.slice(0,6)){let m=1;for(let y=Math.max(0,Math.round(wd.y0));y<Math.min(H,wd.y1);y+=2)for(let x=Math.max(0,Math.round(wd.x0));x<Math.min(W,wd.x1);x+=2)m=Math.min(m,n[y*W+x]);ink.push(m)}
+    const dark=med(ink); // niveau de l'encre d'imprimerie
+    const isCap=L=>!!L&&L.x0>C.Lf+1.2*lh&&L.x1<C.R-1.2*lh&&L.x1-L.x0<0.7*(C.R-C.Lf); // légende : ligne courte, en retrait des deux côtés
+    for(let i=0;i+1<Ls.length;i++){
+      const a=Ls[i],b=Ls[i+1];if(b.y0-a.y1<2.5*lh)continue;
+      const y0=Math.max(0,Math.round(a.y1+0.25*lh)),y1=Math.min(H,Math.round(b.y0-0.2*lh)),h=y1-y0;if(h<2*lh)continue;
+      const mk=new Uint8Array(w*h);let cnt=0;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(n[(y0+y)*W+X0+x]<0.82){mk[y*w+x]=1;cnt++}
+      if(cnt<0.004*w*h||cnt>0.6*w*h)continue; // du blanc (fin de chapitre) ou une zone sombre (bord de photo) : pas un dessin
+      const r=Math.max(1,Math.round(lh/14)),cs=cc(mk,w,h,r,r).filter(c=>c.n>=6);
+      const tall=c=>{const ch=c.y1-c.y0+1,cw=c.x1-c.x0+1;return ch>=Math.max(2.2*lh,0.45*h)&&cw<=0.5*ch&&(cw<=0.6*lh||c.n<=0.4*cw*ch)&&!(c.y0<=1&&c.y1>=h-2)};
+      const pale=c=>{const v=[];for(let j=0;j<c.p.length;j+=3){const p=c.p[j],yy=(p/w)|0;v.push(n[(y0+yy)*W+X0+p-yy*w])}v.sort((x,y)=>x-y);return v[Math.floor(v.length*0.1)]};
+      const cand=cs.filter(tall),rest=cs.filter(c=>!cand.includes(c)&&c.n>=12);if(!rest.length)continue;
+      let bx0=Math.min(...rest.map(c=>c.x0)),bx1=Math.max(...rest.map(c=>c.x1));const span=Math.max(1,bx1-bx0);
+      const pm=cand.filter(c=>{const cx=(c.x0+c.x1)/2,side=cx<bx0+0.08*span||cx>bx1-0.08*span,pv=pale(c),ok=side&&pv>dark+0.12;
+        if(DBG)DBG.push(["FIG",ok?"crayon":"non","y",y0+c.y0,y0+c.y1,"x",X0+c.x0,X0+c.x1,"pâleur",pv.toFixed(2),"encre",dark.toFixed(2),side?"au bord":"dedans"]);return ok});
+      for(const c of cand)if(!pm.includes(c))rest.push(c); // trait haut mais imprimé : il fait partie du dessin
+      bx0=Math.min(...rest.map(c=>c.x0));bx1=Math.max(...rest.map(c=>c.x1));
+      const by0=Math.min(...rest.map(c=>c.y0)),by1=Math.max(...rest.map(c=>c.y1));
+      const capL=isCap(b)?b:isCap(a)?a:null,mg=(C.marks||[]).some(m=>Math.min(m.y1,y1)-Math.max(m.y0,y0)>=Math.min(0.5*h,3*lh));
+      let fx0=X0+bx0,fx1=X0+bx1,fy0=y0+by0,fy1=y0+by1;
+      if(capL){fx0=Math.min(fx0,capL.x0);fx1=Math.max(fx1,capL.x1);fy0=Math.min(fy0,capL.y0);fy1=Math.max(fy1,capL.y1)}
+      const pad=0.45*lh,f={x0:Math.max(0,Math.round(fx0-pad)),y0:Math.max(0,Math.round(fy0-pad)),x1:Math.min(W,Math.round(fx1+pad)),y1:Math.min(H,Math.round(fy1+pad)),zy0:y0,zy1:y1,
+        cap:capL?tidy(capL.ws.map(x=>x.t).join(" ")):"",capL,m:pm.length||mg?1:0,auto:pm.length||mg?1:0,pm:pm.map(c=>({x0:X0+c.x0,y0:y0+c.y0,x1:X0+c.x1,y1:y0+c.y1}))};
+      if(f.m&&capL)capL.ws.forEach(x=>{x.m=0}); // la légende sert de titre : elle n'est pas en plus un passage
+      figs.push(f);
+    }
+  }
+  return figs;
+}
+// image d'un dessin, découpée dans la page redressée
+function figCrop(R,f,max){try{const w=f.x1-f.x0,h=f.y1-f.y0,k=Math.min(1,max/Math.max(w,h)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(R.cv,f.x0,f.y0,w,h,0,0,c.width,c.height);return c.toDataURL("image/jpeg",.86)}catch(e){return""}}
+// l'image d'un dessin validé rejoint les images de l'appli (gardée sur l'appareil, envoyée à la synchro)
+async function keepImg(u){const blob=await(await fetch(u)).blob(),id=uid();await idbPut({id,blob,up:0,t:Date.now()});return id}
 function grayCanvas(n,W,H,x0,y0,w,h,keep){
   const oc=document.createElement("canvas");oc.width=w;oc.height=h;
   const ox=oc.getContext("2d"),od=ox.createImageData(w,h);
@@ -735,7 +777,8 @@ async function readPhoto(file,say){
     if(!cols.pg&&cols.length)await readPageNum(px,W,H,cols,wk);
     // 5) lignes marquées encore incertaines : relues seules, agrandies, et étirées en largeur (mots écrasés près de la reliure)
     await rereadMarked(cv,cols,wk,say);
-    return{cv,W,H,cols};
+    let figs=[];try{figs=findFigs(normImg(px,W,H),W,H,cols)}catch(e){}
+    return{cv,W,H,cols,figs};
 }
 // lectures en file, une à la fois ; la photo suivante est lue d'avance pendant la validation
 const photoR=new Map();let readChain=Promise.resolve();
@@ -792,7 +835,7 @@ async function scanPhoto(file,tid){
 // écran de validation : photo avec lignes repérées (toucher pour ajouter/retirer) + passages modifiables
 const srcOpts=sel=>`<option value="">Aucune</option>${db.sources.map(s=>`<option value="${s.id}"${s.id===sel?" selected":""}>${esc(s.title)}</option>`).join("")}<option value="__new">Nouvelle source…</option>`;
 function openReview(R,tid){
-  let ps=passOf(R);
+  let ps=passOf(R);const figs=R.figs||[];
   const lh=Math.max(...R.cols.map(C=>C.lh)),all=R.cols.flatMap(C=>C.lines);
   const vx0=Math.max(0,Math.min(...all.map(l=>l.x0))-2.2*lh),vx1=Math.min(R.W,Math.max(...all.map(l=>l.x1))+2.2*lh);
   const vy0=Math.max(0,Math.min(...all.map(l=>l.y0))-lh),vy1=Math.min(R.H,Math.max(...all.map(l=>l.y1))+lh);
@@ -801,7 +844,7 @@ function openReview(R,tid){
   const old=document.getElementById("rv");if(old)old.remove();
   const d=document.createElement("div");d.id="rv";
   d.innerHTML=`<div class="in"><header class="tbar"><button class="back" data-r="close">${ic("x",21)}<span>Annuler</span></button></header>
-<h1 class="ser" id="rvH"></h1><p class="sub">Touche une ligne de la photo pour l’ajouter ou la retirer. Corrige le texte si besoin.</p>
+<h1 class="ser" id="rvH"></h1><p class="sub">Touche une ligne ou un dessin de la photo pour l’ajouter ou le retirer. Corrige le texte si besoin.</p>
 <canvas id="rvC"></canvas>
 <div id="rvP"></div>
 <div class="hd"><h2>Classement</h2></div>
@@ -825,16 +868,23 @@ function openReview(R,tid){
       g.strokeStyle="rgba(31,58,95,.9)";g.lineWidth=3;
       for(const m of C.marks)g.strokeRect((m.x-vx0)*k-6,(m.y0-vy0)*k,12,(m.y1-m.y0)*k);
     }
+    for(const f of figs){ // dessins : cadre en pointillé, surligné quand il est gardé
+      const q=[(f.x0-vx0)*k,(f.y0-vy0)*k,(f.x1-f.x0)*k,(f.y1-f.y0)*k];
+      if(f.m){g.fillStyle="rgba(247,217,76,.3)";g.fillRect(...q)}
+      g.save();g.setLineDash(f.m?[]:[10,8]);g.strokeStyle="rgba(31,58,95,.9)";g.lineWidth=3;g.strokeRect(...q);g.restore();
+    }
   };
   const planNow=()=>{
-    const texts=[...d.querySelectorAll("#rvP input:checked")].map(i=>d.querySelector(`textarea[data-i="${i.dataset.i}"]`).value),sv=d.querySelector("#rvS").value;
+    const texts=[...d.querySelectorAll("#rvP input[data-i]:checked")].map(i=>d.querySelector(`textarea[data-i="${i.dataset.i}"]`).value).concat([...d.querySelectorAll("#rvP input[data-f]:checked")].map(i=>d.querySelector(`textarea[data-f="${i.dataset.f}"]`).value)),sv=d.querySelector("#rvS").value;
     return planPlace({text:texts.join(" "),src:sv==="__new"?"":sv});
   };
   const hint=()=>{d.querySelector("#rvDH").textContent=d.querySelector("#rvD").value==="__auto"?"Rangé dans "+planNow().label:""};
-  const count=()=>{hint();const nb=d.querySelectorAll("#rvP input:checked").length,b=d.querySelector("#rvOk");b.textContent=nb?"Créer "+nb+" fiche"+(nb>1?"s":""):"Créer";b.disabled=!nb;d.querySelectorAll("#rvP .pas").forEach(x=>x.classList.toggle("off",!x.querySelector("input").checked));d.querySelector("#rvH").textContent=(photoN>1?"Photo "+photoK+" sur "+photoN+" : ":"")+(ps.length?ps.length+" passage"+(ps.length>1?"s":"")+" repéré"+(ps.length>1?"s":""):"aucun passage repéré")};
+  const count=()=>{hint();const nb=d.querySelectorAll("#rvP input:checked").length,b=d.querySelector("#rvOk");b.textContent=nb?"Créer "+nb+" fiche"+(nb>1?"s":""):"Créer";b.disabled=!nb;d.querySelectorAll("#rvP .pas").forEach(x=>x.classList.toggle("off",!x.querySelector("input").checked));d.querySelector("#rvH").textContent=(photoN>1?"Photo "+photoK+" sur "+photoN+" : ":"")+(()=>{const nf=figs.filter(f=>f.m).length,a=ps.length?ps.length+" passage"+(ps.length>1?"s":""):"",b=nf?nf+" dessin"+(nf>1?"s":""):"";return a||b?[a,b].filter(Boolean).join(" et ")+" repéré"+(ps.length+nf>1?"s":""):"aucun passage repéré"})()};
   const list=()=>{
     const dbt=ps.map(pasDoubt),all=ps.length&&dbt.every(x=>x.length);
-    d.querySelector("#rvP").innerHTML=(all?'<div class="note">'+ic("warn",20)+'<div class="sp"><b>Lecture pas assez sûre.</b> Reprends la photo, page à plat et bien éclairée. Sinon, corrige le texte puis coche-le.</div></div>':"")+(ps.length?ps.map((p,i)=>`<div class="pas"><label class="chk"><input type="checkbox" data-i="${i}"${dbt[i].length?"":" checked"}><b>Passage ${i+1}${p.pg?`, p. ${esc(p.pg)}`:""}</b></label>${p.suite?'<p class="mu">À cheval sur deux pages : la suite, lue sur la page suivante, est réunie ici.</p>':""}${dbt[i].length?`<p class="mu warn">Lecture douteuse (${dbt[i].join(", ")}). Corrige le texte, puis coche-le.</p>`:""}<textarea data-i="${i}" rows="${Math.min(14,Math.max(3,Math.ceil(p.text.length/36)))}" aria-label="Texte du passage ${i+1}">${esc(p.text)}</textarea></div>`).join(""):'<p class="mu" style="padding:14px 0">Aucune marque repérée. Touche sur la photo les lignes à garder.</p>');
+    d.querySelector("#rvP").innerHTML=(all?'<div class="note">'+ic("warn",20)+'<div class="sp"><b>Lecture pas assez sûre.</b> Reprends la photo, page à plat et bien éclairée. Sinon, corrige le texte puis coche-le.</div></div>':"")+(ps.length?ps.map((p,i)=>`<div class="pas"><label class="chk"><input type="checkbox" data-i="${i}"${dbt[i].length?"":" checked"}><b>Passage ${i+1}${p.pg?`, p. ${esc(p.pg)}`:""}</b></label>${p.suite?'<p class="mu">À cheval sur deux pages : la suite, lue sur la page suivante, est réunie ici.</p>':""}${dbt[i].length?`<p class="mu warn">Lecture douteuse (${dbt[i].join(", ")}). Corrige le texte, puis coche-le.</p>`:""}<textarea data-i="${i}" rows="${Math.min(14,Math.max(3,Math.ceil(p.text.length/36)))}" aria-label="Texte du passage ${i+1}">${esc(p.text)}</textarea></div>`).join(""):"")
+      +figs.map((f,j)=>f.m?`<div class="pas fg"><label class="chk"><input type="checkbox" data-f="${j}" checked><b>Dessin${R.page?`, p. ${esc(R.page)}`:""}</b></label><p class="mu">${f.auto?"Repéré par ton trait de crayon.":"Choisi sur la photo."} Il sera gardé en image, comme un schéma.</p><img class="fgi" src="${f.u||(f.u=figCrop(R,f,900))}" alt="Dessin repéré sur la page"><textarea data-f="${j}" rows="2" placeholder="Titre du dessin" aria-label="Titre du dessin">${esc(f.t??f.cap)}</textarea></div>`:"").join("")
+      +(ps.length||figs.some(f=>f.m)?"":`<p class="mu" style="padding:14px 0">Aucune marque repérée. Touche sur la photo les lignes${figs.length?" ou le dessin (cadre en pointillé)":""} à garder.</p>`);
     count();
   };
   draw();list();
@@ -842,11 +892,13 @@ function openReview(R,tid){
     const r=c.getBoundingClientRect(),x=vx0+(e.clientX-r.left)*vw/r.width,y=vy0+(e.clientY-r.top)*vh/r.height;
     let best=null,bd=1e9;
     for(const C of R.cols)for(const L of C.lines){if(x<L.x0-0.3*C.lh||x>L.x1+0.3*C.lh)continue;const dd=Math.abs(y-(baseY(L,x)-0.25*C.lh));if(dd<0.6*C.lh&&dd<bd){bd=dd;best=L}}
-    if(!best)return;const on=best.ws.some(w=>w.m);best.ws.forEach(w=>{w.m=on?0:1;w.mp=0;w.g=on?null:"tap"});
+    if(!best){const f=figs.find(f=>x>=f.x0&&x<=f.x1&&y>=f.y0&&y<=f.y1);if(!f)return;f.m=f.m?0:1;f.auto=0;draw();list();return}
+    const on=best.ws.some(w=>w.m);best.ws.forEach(w=>{w.m=on?0:1;w.mp=0;w.g=on?null:"tap"});
     ps=passOf(R);draw();list();
   };
   d.onchange=e=>{
     if(e.target.type==="checkbox")count();
+    if(e.target.dataset.f!==undefined&&e.target.tagName==="TEXTAREA")figs[+e.target.dataset.f].t=e.target.value;
     if(e.target.id==="rvS"){const n=d.querySelector("#rvSN");n.hidden=e.target.value!=="__new";if(!n.hidden)n.focus();hint()}
     if(e.target.id==="rvD")hint();
   };
@@ -857,15 +909,18 @@ function openReview(R,tid){
     const t=d.querySelector("#rvT").value,pg=d.querySelector("#rvPg").value.trim();
     let sid=d.querySelector("#rvS").value;
     if(sid==="__new"){const nt=d.querySelector("#rvSN").value.trim();sid=nt?newSource({title:nt,kind:"Livre"}):""}
-    const got=[...d.querySelectorAll("#rvP input:checked")].map(i=>({t:d.querySelector(`textarea[data-i="${i.dataset.i}"]`).value.trim(),pg:(ps[+i.dataset.i]||{}).pg||pg})).filter(x=>x.t),texts=got.map(x=>x.t);
+    const fg=[...d.querySelectorAll("#rvP input[data-f]:checked")].map(i=>({f:figs[+i.dataset.f],t:d.querySelector(`textarea[data-f="${i.dataset.f}"]`).value.trim()}));
+    const got=[...d.querySelectorAll("#rvP input[data-i]:checked")].map(i=>({t:d.querySelector(`textarea[data-i="${i.dataset.i}"]`).value.trim(),pg:(ps[+i.dataset.i]||{}).pg||pg})).filter(x=>x.t),texts=got.map(x=>x.t);
     let dest=d.querySelector("#rvD").value,label="";
-    if(dest==="__auto"){const pl=planPlace({text:texts.join(" "),src:sid});dest=commitPlace(pl);label=pl.label.replace(" (nouveau)","")}
+    if(dest==="__auto"){const pl=planPlace({text:texts.concat(fg.map(x=>x.t)).join(" "),src:sid});dest=commitPlace(pl);label=pl.label.replace(" (nouveau)","")}
     const f=findSub(dest);if(!f)return;
+    for(const x of fg){try{const id=await keepImg(figCrop(R,x.f,1400));f.sub.items.unshift(newItem({type:"sch",text:x.t||"Dessin sans titre",src:sid,page:pg,imgs:[id]}))}catch(e){toast("Dessin non enregistré : image illisible.")}}
+    if(fg.length)flushImages();
     if(!label)label=f.theme.name+" › "+f.sub.name;
     const T0=Date.now();got.map((x,i)=>[x,i]).reverse().forEach(([x,i])=>f.sub.items.unshift(newItem({type:t,text:x.t,src:sid,page:x.pg,t:new Date(T0+i).toISOString()})));
     lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);
     save();d.remove();document.body.style.overflow="";go("#/t/"+dest);
-    afterReview(texts.length,label);
+    afterReview(texts.length+fg.length,label);
   };
 }
 
@@ -943,7 +998,9 @@ async function batchRun(){
       L.pg=Math.max(L.pg,+R.page||0);
       const ps=passOf(R);
       for(const p of ps){const d=pasDoubt(p);L.cards.push({i,t:p.text,pg:p.pg||R.page||"",d:d.join(", "),on:d.length?0:1,j:p.suite?1:0,imgs:[passCrop(R,p),...(p.suite?R.join.imgs:[])].filter(Boolean)})}
-      if(!ps.length&&!R.skip)L.miss.push({i,why:"aucune annotation repérée",img:shrink(R.cv,0,0,R.cv.width,R.cv.height,300)});
+      const fgs=(R.figs||[]).filter(f=>f.m);
+      for(const f of fgs)L.cards.push({i,k:"sch",t:f.cap||"",pg:R.page||"",d:"",on:1,j:0,imgs:[figCrop(R,f,1400)].filter(Boolean)});
+      if(!ps.length&&!fgs.length&&!R.skip)L.miss.push({i,why:"aucune annotation repérée",img:shrink(R.cv,0,0,R.cv.width,R.cv.height,300)});
     }catch(e){if(B!==L)return;
       e=e||{};photoR.delete(f);
       if(e.load){ // lecteur de texte absent : rien n'est perdu, l'import attend
@@ -992,10 +1049,11 @@ function openBatch(){
 <h1 class="ser">${pl(L.cards.length,"annotation")} dans ${pl(L.n,"photo")}</h1><p class="sub">${L.cards.some(c=>c.j)?"Celles à cheval sur deux pages sont réunies. ":""}Corrige si besoin, puis crée tout d’un coup.</p>
 ${bad?`<div class="note">${ic("warn",20)}<div class="sp"><b>${bad} à vérifier.</b> Un mot est douteux : ${bad>1?"elles sont décochées":"elle est décochée"}.</div></div>`:""}
 ${L.book?"":`<button class="btn pri fw" data-r="book" style="margin-top:18px">${ic("bookp",20)}Choisir le livre de ces pages</button>`}
-<div id="btP" style="margin-top:8px">${L.cards.map((c,i)=>`<div class="pas" data-i="${i}"><div class="row"><label class="chk" style="flex:1"><input type="checkbox"${c.on?" checked":""}><b>Annotation ${i+1}</b></label><label class="chk" style="flex:none;gap:8px">p. <input class="bpg" value="${esc(c.pg)}" placeholder="n°" aria-label="Page" inputmode="numeric"></label></div>
+<div id="btP" style="margin-top:8px">${L.cards.map((c,i)=>`<div class="pas" data-i="${i}"><div class="row"><label class="chk" style="flex:1"><input type="checkbox"${c.on?" checked":""}><b>${c.k==="sch"?"Dessin":"Annotation "+(i+1)}</b></label><label class="chk" style="flex:none;gap:8px">p. <input class="bpg" value="${esc(c.pg)}" placeholder="n°" aria-label="Page" inputmode="numeric"></label></div>
 ${c.d?`<p class="mu warn">À vérifier (${esc(c.d)}). Corrige, puis coche.</p>`:""}${c.j?'<p class="mu">À cheval sur deux pages.</p>':""}
-<textarea rows="${Math.min(16,Math.max(2,Math.ceil(c.t.length/36)))}" aria-label="Texte de l’annotation ${i+1}">${esc(c.t)}</textarea>
-${c.imgs.length?`<details${c.d?" open":""}><summary>Voir la photo</summary>${c.imgs.map(u=>`<img src="${u}" alt="Extrait de la page" loading="lazy">`).join("")}</details>`:""}</div>`).join("")}</div>
+${c.k==="sch"?`<p class="mu">Repéré par ton trait de crayon. Il sera gardé en image, comme un schéma.</p>${c.imgs.map(u=>`<img class="fgi" src="${u}" alt="Dessin repéré sur la page">`).join("")}`:""}
+<textarea rows="${Math.min(16,Math.max(2,Math.ceil(c.t.length/36)))}" aria-label="${c.k==="sch"?"Titre du dessin":"Texte de l’annotation "+(i+1)}"${c.k==="sch"?' placeholder="Titre du dessin"':""}>${esc(c.t)}</textarea>
+${c.imgs.length&&c.k!=="sch"?`<details${c.d?" open":""}><summary>Voir la photo</summary>${c.imgs.map(u=>`<img src="${u}" alt="Extrait de la page" loading="lazy">`).join("")}</details>`:""}</div>`).join("")}</div>
 ${L.miss.length?`<div class="hd"><h2>Photos sans annotation</h2></div><div class="list">${L.miss.map((m,i)=>`<div class="li">${m.img?`<img src="${m.img}" alt="" style="width:46px;border-radius:4px">`:""}<span class="sp"><b>Photo ${m.i+1}</b><small>${esc(m.why)}</small></span><button class="btn s" data-r="miss" data-i="${i}">Ouvrir</button></div>`).join("")}</div>`:""}
 <div class="hd"><h2>Classement</h2></div>
 <label class="lbl" for="btS" style="margin-top:0">Source</label><select id="btS">${srcOpts(L.book||lsGet("memoLastSrcId")||"").replace(/<option value="__new">.*?<\/option>/,"")}</select>
@@ -1013,14 +1071,16 @@ ${L.miss.length?`<div class="hd"><h2>Photos sans annotation</h2></div><div class
     if(r==="book"){pickBook(id=>{L.book=id;L.bk={...db.sources.find(s=>s.id===id)};d.querySelector("#btS").innerHTML=srcOpts(id).replace(/<option value="__new">.*?<\/option>/,"");b.textContent="Livre choisi : "+(L.bk.title||"");b.classList.remove("pri");batchSave()});return}
     if(r==="drop"){if(await ask({title:"Effacer cet import ?",text:"Les fiches déjà créées restent.",ok:"Effacer",danger:1})){shut();batchClear()}return}
     if(r==="miss"){keep();const m=L.miss.splice(+b.dataset.i,1)[0];batchSave();shut();photoBook=L.book;photoN=0;photoQ=[];scanPhoto(L.files[m.i],L.tid);return}
-    keep();const on=L.cards.filter(c=>c.on&&c.t.trim());if(!on.length)return;
+    keep();const on=L.cards.filter(c=>c.on&&(c.t.trim()||c.k==="sch"&&c.imgs.length));if(!on.length)return;
     // sans numéro de page : gardée à sa place, juste après la dernière page connue (ou avant la suivante)
     const num=c=>{const m=String(c.pg||"").match(/\d+/g);return m?+m[m.length-1]:0};
     L.cards.forEach((c,i)=>{if(num(c)){delete c.near;return}const a=L.cards.slice(0,i).reverse().find(num),z=L.cards.slice(i+1).find(num);c.near=a?num(a)+.6+i/1000:z?+String(z.pg).match(/\d+/)[0]-.4+i/1000:undefined});
     const t=d.querySelector("#btT").value,sid=d.querySelector("#btS").value,to=d.querySelector("#btD").value,all=on.map(c=>c.t).join(" ");let dest="";
     const T0=Date.now(); // dates croissantes dans l'ordre du livre : deux annotations d'une même page restent dans l'ordre
-    for(const c of[...on].reverse()){dest=to==="__auto"?commitPlace(planPlace({text:c.t,all,src:sid})):to;const f=findSub(dest);if(f)f.sub.items.unshift(newItem({type:t,text:c.t.trim(),src:sid,page:c.pg,t:new Date(T0+on.indexOf(c)).toISOString(),...(c.near?{near:c.near}:{})}))}
-    lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);save();shut();const bk=L.book||sid;
+    for(const c of[...on].reverse()){dest=to==="__auto"?commitPlace(planPlace({text:c.t,all,src:sid})):to;const f=findSub(dest);let im=null;
+      if(c.k==="sch"){try{im=[await keepImg(c.imgs[0])]}catch(e){toast("Dessin non enregistré : image illisible.");continue}}
+      if(f)f.sub.items.unshift(newItem({type:im?"sch":t,text:c.t.trim()||"Dessin sans titre",...(im?{imgs:im}:{}),src:sid,page:c.pg,t:new Date(T0+on.indexOf(c)).toISOString(),...(c.near?{near:c.near}:{})}))}
+    lsSet("memoLastType",t);lsSet("memoLastSrcId",sid);save();shut();const bk=L.book||sid;if(on.some(c=>c.k==="sch"))flushImages();
     // rien ne se perd : ce qui n'est pas coché et les photos sans annotation restent en attente
     L.cards=L.cards.filter(c=>!on.includes(c));const left=L.cards.length+L.miss.length;
     if(left){batchBar();batchSave()}else await batchClear();
