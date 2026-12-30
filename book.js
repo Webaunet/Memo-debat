@@ -105,7 +105,7 @@ async function bnfQuery(q){
     const x=new DOMParser().parseFromString(await r.text(),"text/xml");
     return[...x.getElementsByTagNameNS("*","dc")].map(d=>{
       const g=k=>[...d.getElementsByTagNameNS("http://purl.org/dc/elements/1.1/",k)].map(e=>e.textContent.replace(/[\u0080-\u009f]/g,"").trim()),ids=g("identifier"),cr=g("creator"),au=cr.filter(c=>/auteur/i.test(c));
-      return{title:(g("title")[0]||"").replace(/\s+\/\s.*$/,"").replace(/\s*\[Texte imprimé\]/i,"").replace(/^(\p{L}{1,2}['’])\s+/u,"$1").trim(),author:[...new Set((au.length?au:cr).map(bnfName))].slice(0,2).join(", "),year:(String(g("date")[0]||"").match(/\d{4}/)||[""])[0],isbn:ids.map(i=>/isbn/i.test(i)?isbnOk(i.replace(/isbn/i,"")):"").find(Boolean)||"",subjects:g("subject").slice(0,15),url:(ids.find(i=>/^https?:/.test(i))||"").replace(/^http:/,"https:")};
+      return{title:(g("title")[0]||"").replace(/\s+\/\s.*$/,"").replace(/\s*\[Texte imprimé\]/i,"").replace(/\s*\(\[[^\]]*\]\).*$/,"").replace(/\s*;\s*\[.*$/,"").replace(/^(\p{L}{1,2}['’])\s+/u,"$1").trim(),author:[...new Set((au.length?au:cr).map(bnfName))].slice(0,2).join(", "),year:(String(g("date")[0]||"").match(/\d{4}/)||[""])[0],isbn:ids.map(i=>/isbn/i.test(i)?isbnOk(i.replace(/isbn/i,"")):"").find(Boolean)||"",subjects:g("subject").slice(0,15),url:(ids.find(i=>/^https?:/.test(i))||"").replace(/^http:/,"https:")};
     }).filter(b=>b.title);
   }finally{clearTimeout(tm)}
 }
@@ -199,13 +199,15 @@ function pickBook(done){
 <p class="hint" id="bkSt" role="status" style="margin:0"></p>
 <div id="bkL" class="stack" style="margin:0;gap:8px"></div></div>`;
   document.body.append(d);
-  let list=[],scanned="",cover=null; // scanned : ISBN lu mais absent des catalogues ; cover : titre et auteur lus sur la couverture
+  let list=[],scanned="",cover=null,shot=null; // shot : photo de la couverture, gardée comme couverture du livre choisi // scanned : ISBN lu mais absent des catalogues ; cover : titre et auteur lus sur la couverture
   const st=m=>{d.querySelector("#bkSt").textContent=m||""};
   const draw=(items,head)=>{
     list=items;
     d.querySelector("#bkL").innerHTML=(head&&items.length?`<h3 class="lbt" style="margin:4px 0 0">${esc(head)}</h3>`:"")+items.map((b,i)=>`<button class="opt" data-b="pick" data-i="${i}">${bookCover({title:b.title},"xs")}<span><b>${esc(b.title)}</b><small>${esc([b.author,b.year].filter(Boolean).join(", "))}</small></span></button>`).join("");
   };
-  const pick=b=>{if(scanned)b={...b,isbn:scanned};const id=bookSource(b);if(!id){st("Titre manquant.");return}d.remove();ocrSay=null;done(id,b)};
+  const keepShot=id=>{const s=db.sources.find(x=>x.id===id),c=shot;if(!s||!c||s.cover)return;
+    c.toBlob(async bl=>{try{const blob=await compress(bl),k=uid();await idbPut({id:k,blob,up:0,t:Date.now()});if(!s.cover){s.cover=k;s.u=now();save();flushImages();if(typeof redraw==="function"&&!document.getElementById("rv"))redraw()}}catch(e){}},"image/jpeg",.9)};
+  const pick=b=>{if(scanned)b={...b,isbn:scanned};const id=bookSource(b);if(!id){st("Titre manquant.");return}keepShot(id);d.remove();ocrSay=null;done(id,b)};
   draw(recent.map(s=>({title:s.title,author:s.author,year:s.year,isbn:s.isbn||"",subjects:[],_id:s.id})),"Déjà dans ta bibliothèque");
   // jamais bloqué : on peut toujours créer le livre avec ce qui a été lu ou tapé
   const mine=()=>{
@@ -236,7 +238,7 @@ function pickBook(done){
         scanned=isbn;draw([]);st("ISBN "+isbn+" lu, mais absent des catalogues. Photographie la couverture ou tape le titre : je garde l’ISBN.");return;
       }
       st("Pas de code-barres lu. Lecture de la couverture…");ocrSay=st;
-      cover=await coverQuery(cv);ocrSay=null;const q=cover.q;
+      cover=await coverQuery(cv);shot=cv;ocrSay=null;const q=cover.q;
       if(!q){st("Rien de lisible. Reprends la photo (couverture bien éclairée) ou tape le titre.");return}
       d.querySelector("#bkQ").value=q;draw([]);
       st("Couverture lue : « "+q+" ». Recherche (BnF et Open Library)…");
@@ -253,7 +255,7 @@ function pickBook(done){
     else if(k==="new")pick({title:b.dataset.t,author:b.dataset.u,subjects:[]});
     else if(k==="pick"){
       const it=list[+b.dataset.i];if(!it)return;
-      if(it._id){d.remove();ocrSay=null;done(it._id,it)}else pick(it);
+      if(it._id){keepShot(it._id);d.remove();ocrSay=null;done(it._id,it)}else pick(it);
     }
   };
   d.querySelector("#bkQ").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();find()}};

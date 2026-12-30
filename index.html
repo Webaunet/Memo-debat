@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body>
 <div id="app"></div>
@@ -94,7 +94,7 @@ const $=s=>document.querySelector(s);
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const hash32=s=>{let h=0;for(const c of String(s).toLowerCase().trim())h=(h*31+c.charCodeAt(0))|0;return(h>>>0).toString(36)};
-const typeOf=c=>TYPES.find(x=>x[0]===c)||TYPES[6];
+const typeOf=c=>TYPES.find(x=>x[0]===c)||TYPES.find(x=>x[0]==="note");
 
 function newItem(p){const t=now();return{id:uid(),type:"arg",text:"",cite:"",src:"",page:"",verified:"",url:"",tags:[],star:0,t,u:t,...p}}
 function newSource(p){
@@ -206,8 +206,8 @@ async function compress(file){
   if(!blob)throw new Error("compression impossible");
   return blob;
 }
-function pickImgs(cb,cam){
-  const i=document.createElement("input");i.type="file";i.accept="image/*";i.multiple=!cam;if(cam)i.setAttribute("capture","environment");i.style.display="none";document.body.append(i);
+function pickImgs(cb,cam,one){
+  const i=document.createElement("input");i.type="file";i.accept="image/*";i.multiple=!cam&&!one;if(cam)i.setAttribute("capture","environment");i.style.display="none";document.body.append(i);
   i.onchange=async()=>{
     const fs=[...i.files];i.remove();if(!fs.length)return;toast("Préparation de l’image…",0);const ids=[];
     for(const f of fs){try{const blob=await compress(f),id=uid();await idbPut({id,blob,up:0,t:Date.now()});ids.push(id)}catch(e){toast("Image illisible : "+e.message)}}
@@ -239,7 +239,26 @@ async function imgUrl(id){
   if(!r)return null;
   const u=URL.createObjectURL(r.blob);urlCache.set(id,u);return u;
 }
-function hydrate(){document.querySelectorAll("img[data-img]:not([data-ok])").forEach(async im=>{im.dataset.ok="1";const u=await imgUrl(im.dataset.img);if(u)im.src=u;else im.alt="Image indisponible (reconnecte-toi ou reviens en ligne)"})}
+/* Vraie couverture d'un livre : la photo choisie par l'utilisateur ; sinon celle du catalogue (BnF d'après la notice, Open Library d'après l'ISBN) ;
+   sinon la photo prise pour reconnaître le livre ; à défaut, la couverture dessinée reste. Le résultat du catalogue est retenu une semaine. */
+const cvMemo=(()=>{try{return JSON.parse(lsGet("memoCovers")||"{}")||{}}catch(e){return{}}})();
+const coverUrls=s=>{const a=[],m=/ark:\/12148\/cb\w+/.exec(s.url||"");if(m)a.push("https://catalogue.bnf.fr/couverture?&appName=NE&idArk="+m[0]+"&couverture=1");if(s.isbn)a.push("https://covers.openlibrary.org/b/isbn/"+s.isbn+"-L.jpg?default=false");return a};
+async function coverLoad(im){
+  const s=db.sources.find(x=>x.id===im.dataset.cv);if(!s)return;
+  const show=u=>new Promise(ok=>{im.onload=()=>ok(im.naturalWidth>40);im.onerror=()=>ok(false);im.src=u}),done=()=>{im.hidden=false;im.onload=im.onerror=null;return true};
+  const mine=async()=>{if(!s.cover)return false;const u=await imgUrl(s.cover);return!!u&&await show(u)};
+  if(s.cvm&&await mine())return done();
+  const k=s.id+"|"+(s.isbn||"")+"|"+(s.url||""),c=cvMemo[k],memo=u=>{cvMemo[k]={u,t:Date.now()};lsSet("memoCovers",JSON.stringify(cvMemo))};
+  if(c&&c.u){if(await show(c.u))return done()}
+  else if((!c||Date.now()-c.t>6048e5)&&navigator.onLine!==false){
+    let got="";for(const u of coverUrls(s))if(await show(u)){got=u;break}
+    if(got){memo(got);return done()}
+    if(navigator.onLine!==false)memo("");
+  }
+  if(!s.cvm&&await mine())return done();
+  im.onload=im.onerror=null;im.removeAttribute("src");im.hidden=true;
+}
+function hydrate(){document.querySelectorAll("img[data-cv]:not([data-ok])").forEach(im=>{im.dataset.ok="1";coverLoad(im)});document.querySelectorAll("img[data-img]:not([data-ok])").forEach(async im=>{im.dataset.ok="1";const u=await imgUrl(im.dataset.img);if(u)im.src=u;else im.alt="Image indisponible (reconnecte-toi ou reviens en ligne)"})}
 new MutationObserver(hydrate).observe(document.getElementById("app"),{childList:true,subtree:true});
 async function dropImgs(ids){
   for(const id of ids){
@@ -253,7 +272,7 @@ async function dropImgs(ids){
 async function gcImgs(){
   try{
     if(!hasData(db)||(auth&&!meta.synced))return;
-    const used=new Set([...allSubs().flatMap(x=>x.sub.items.flatMap(i=>i.imgs||[])),...(db.trash||[]).flatMap(x=>x.it.imgs||[])]);
+    const used=new Set([...db.sources.map(s=>s.cover).filter(Boolean),...(db.trash||[]).map(x=>x.src&&x.src.cover).filter(Boolean),...allSubs().flatMap(x=>x.sub.items.flatMap(i=>i.imgs||[])),...(db.trash||[]).flatMap(x=>x.it.imgs||[])]);
     for(const r of await idbAll())if(!used.has(r.id)&&Date.now()-(r.t||0)>864e5)await dropImgs([r.id]);
   }catch(e){}
 }
@@ -545,7 +564,7 @@ const cutW=(s,n)=>{s=cut(s,1e5);if(s.length<=n)return s;const t=s.slice(0,n),i=t
 // délai maximal d'un appel réseau : une connexion qui se fige ne bloque plus la synchro
 const tmo=ms=>typeof AbortSignal!=="undefined"&&AbortSignal.timeout?AbortSignal.timeout(ms):undefined;
 // « Titre : sous-titre », comme l'écrivent les catalogues de livres
-const splitT=t=>{const m=String(t||"").trim().match(/^(.{2,70}?)\s*[:–—]\s+(\S.*)$/);return m?[m[1],m[2][0].toUpperCase()+m[2].slice(1)]:[String(t||"").trim(),""]};
+const splitT=t=>{t=String(t||"").replace(/\s*\(\[[^\]]*\]\).*$/,"").replace(/\s*;\s*\[.*$/,"");const m=String(t||"").trim().match(/^(.{2,70}?)\s*[:–—]\s+(\S.*)$/);return m?[m[1],m[2][0].toUpperCase()+m[2].slice(1)]:[String(t||"").trim(),""]};
 const shortT=s=>s.kind==="Livre"?splitT(s.title)[0]:s.title;
 const nb=(n,w,p)=>n+" "+(n>1?(p||w+"s"):w);
 const tc=c=>{const t=typeOf(c);return"--c:"+t[2]+";--cd:"+t[3]};
@@ -574,8 +593,8 @@ function itemCard(it,sid,label,T,o={}){
 const INKS=["#1F3A5F","#2B4A3E","#6B2B33","#4A3558","#2A5060","#74491A","#3B424D"];
 function bookCover(s,c=""){
   const [t,sub]=splitT(s.title),n=t.length+sub.length/3,w=Math.max(1,...t.split(/[\s’'-]+/).map(x=>x.length)),fs=Math.min(n<11?18:n<34?12.6:n<60?11.2:9.6,142/w);
-  if(c==="xs")return`<span class="cv xs" style="--cv:${INKS[parseInt(hash32(s.title||""),36)%INKS.length]}" aria-hidden="true"><span class="cvm">${esc((t.replace(/^(?:de la|de l[’']|du|des|de|les?|la|l[’']|une?|the|an?)\s*(?=\S{2})/i,"")||t).slice(0,1).toUpperCase())}</span></span>`;
-  return`<span class="cv ${c}" lang="fr" style="--cv:${INKS[parseInt(hash32(s.title||""),36)%INKS.length]}"><span class="cvt" style="font-size:${fs.toFixed(1)}cqw"><b>${esc(cut(t,90))}</b>${sub?`<small>${esc(cut(sub,110))}</small>`:""}</span><span class="cva">${esc(s.author||"")}</span>${s.isbn?`<img src="https://covers.openlibrary.org/b/isbn/${esc(s.isbn)}-M.jpg?default=false" alt="" onerror="this.remove()">`:""}</span>`;
+  if(c==="xs")return`<span class="cv xs" style="--cv:${INKS[parseInt(hash32(s.title||""),36)%INKS.length]}" aria-hidden="true"><span class="cvm">${esc((t.replace(/^(?:de la|de l[’']|du|des|de|les?|la|l[’']|une?|the|an?)\s*(?=\S{2})/i,"")||t).slice(0,1).toUpperCase())}</span>${s.id?`<img data-cv="${s.id}" alt="" hidden>`:""}</span>`;
+  return`<span class="cv ${c}" lang="fr" style="--cv:${INKS[parseInt(hash32(s.title||""),36)%INKS.length]}"><span class="cvt" style="font-size:${fs.toFixed(1)}cqw"><b>${esc(cut(t,90))}</b>${sub?`<small>${esc(cut(sub,110))}</small>`:""}</span><span class="cva">${esc(s.author||"")}</span>${s.id?`<img data-cv="${s.id}" alt="" hidden>`:""}</span>`;
 }
 const KIC={Article:"news",Podcast:"pod","Vidéo":"play",Site:"web",Graphique:"chart",Autre:"doc"};
 const srcThumb=s=>s.kind==="Livre"?bookCover(s,"xs"):`<span class="kt">${ic(KIC[s.kind]||"doc",21)}</span>`;
@@ -1014,6 +1033,7 @@ function readingPage(id){
   $("#app").innerHTML=`<div class="wrap">${tbar("#/s","Bibliothèque",moreBtn("bookMenu",`data-r="${id}"`),splitT(s.title)[0])}
 <div class="bkh">${bookCover(s,"lg")}<div class="sp"><h1 class="ser">${esc(splitT(s.title)[0])}</h1>${splitT(s.title)[1]?`<p class="st">${esc(splitT(s.title)[1])}</p>`:""}<p class="sub">${esc(byline(s))}</p>${items.length?`<p class="sub" style="margin-top:4px">${nb(items.length,"annotation")}${P.length?`, p. ${p0}${p1>p0?" à "+p1:""}`:""}</p>`:""}</div></div>
 <button class="btn pri fw noprint" data-a="readAdd" data-r="${id}">${ic("cam",20)}Photographier des pages</button>
+${items.length?`<a class="btn fw noprint" href="#/j/${id}" style="margin-top:10px">${ic("print",20)}Fiche de lecture en PDF</a>`:""}
 ${sumBlock(id,s,items)}
 ${items.length?`<div class="hd"><h2>Mes annotations</h2>${selLnk("it")}</div><p class="mu">Rangées dans <a href="#/t/${at}" style="color:var(--pr)">${esc(lab)}</a> <button class="pgr noprint" data-a="moveBook" data-r="${id}" style="font-size:14px;margin-left:6px">Déplacer</button></p>
 <div class="flow">${items.map(([i,h,l])=>itemCard(i,h,h===at?"":l,null,{page:1,type:ty})).join("")}</div>`
@@ -1023,6 +1043,29 @@ ${items.length?`<div class="hd"><h2>Mes annotations</h2>${selLnk("it")}</div><p 
 </div>${tabs("s")}`;
   hydrate();
   makeSummary(id);
+}
+/* ===== Fiche de lecture à imprimer ou à enregistrer en PDF : couverture, l'essentiel, puis les annotations dans l'ordre du livre ===== */
+function bookPaper(id){
+  const s=db.sources.find(x=>x.id===id);if(!s)return redir("#/s");
+  const items=bookItems(id),P=items.flatMap(x=>String(x[0].page||"").match(/\d+/g)||[]).map(Number),p0=Math.min(...P),p1=Math.max(...P),[t,sub]=splitT(s.title);
+  const sm=written(s.sum)?s.sum:null,old=sm&&sm.these===true,who=sm?({gemini:"Gemini",claude:"Claude",colle:"ChatGPT"})[sm.by]||"une IA":"";
+  const day=new Date().toLocaleDateString("fr-FR",{dateStyle:"long"}),name="Fiche de lecture - "+cut(t,60);
+  const row=([i])=>{const pg=pageLabel(i),sk=isS(i),q=isQ(i),ty=typeOf(i.type);
+    return`<div class="flr${i.star?" st":""}"><div class="flp1">${esc(pg)}</div><div class="flb">${sk?`<figure>${i.imgs.map(x=>`<img data-img="${x}" alt="">`).join("")}<figcaption>${esc(i.text||"")}</figcaption></figure>`
+      :`<p class="${q?"q":""}">${esc(q?quoted(i.text):i.text||i.url||"")}</p>${q&&i.by?`<p class="by">${esc(i.by)}</p>`:""}`}${i.type==="note"?'<p class="ty">Note personnelle</p>':i.type==="con"?'<p class="ty">Contre-argument</p>':""}</div></div>`};
+  $("#app").innerHTML=`<div class="wrap">${tbar("#/l/"+id,t,"","Fiche de lecture")}
+<div class="card noprint" style="margin-bottom:22px"><p class="mu">Voici la fiche telle qu’elle sera enregistrée. Dans la fenêtre qui s’ouvre, choisis « Enregistrer au format PDF » comme imprimante.</p><button class="btn pri" data-a="pdfNow" data-n="${esc(name)}">${ic("print",19)}Enregistrer en PDF</button></div>
+<article class="fl">
+<header class="flh">${bookCover(s,"lg")}<div class="sp"><p class="fk">Fiche de lecture</p><h1 class="ser">${esc(t)}</h1>${sub?`<p class="st">${esc(sub)}</p>`:""}<p class="fa">${esc(byline(s))}</p>
+<p class="fm">${nb(items.length,"annotation")}${P.length?`, p. ${p0}${p1>p0?" à "+p1:""}`:""}<br>${esc(day)}</p></div></header>
+${sm?`<section><h2>L’essentiel</h2>${sm.these&&!old?`<p class="these"><span class="hi">${esc(sm.these)}</span></p>`:""}
+${sm.txt?sm.txt.split(/\n+/).filter(Boolean).map(p=>`<p class="fp">${esc(p)}</p>`).join(""):""}
+${sm.pts&&sm.pts.length?`${sm.txt?"<h3>Idées clés</h3>":""}<ul class="fi">${sm.pts.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>`:""}
+<p class="fn">Résumé rédigé par ${who} à partir de ${nb(sm.n||items.length,"annotation")}.</p></section>`:""}
+${items.length?`<section><h2>${sm?"Mes annotations":"Annotations"}</h2>${items.map(row).join("")}</section>`:'<p class="mu">Aucune annotation pour ce livre.</p>'}
+<footer class="ff">${OWL(16)}<span>Philomathie</span></footer>
+</article></div>`;
+  hydrate();
 }
 /* ===== Supprimer et déplacer : tout passe par ici, avec « Annuler » ===== */
 // l'état d'avant est gardé le temps du message ; il est remis si rien d'autre n'a changé depuis
@@ -1380,7 +1423,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="li" href="#/x">${ic("trash",21)}<span class="sp"><b>Corbeille</b><small>Fiches supprimées, gardées 30 jours</small></span><span class="val">${(db.trash||[]).length}</span></a>
 <button class="li" data-a="export">${ic("dl",21)}<span class="sp"><b>Exporter une sauvegarde</b><small>Un fichier de secours avec toutes tes fiches</small></span></button>
 <button class="li" data-a="import">${ic("ul",21)}<span class="sp"><b>Importer une sauvegarde</b><small>Remplace les fiches de cet appareil</small></span></button></div><input id="file" type="file" accept=".json" hidden>
-<p class="fine">Philomathie, mise à jour 31 (30/12)</p></div></div>${tabs("c")}`;
+<p class="fine">Philomathie, mise à jour 32 (30/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1461,6 +1504,7 @@ function route(){
   else if(k==="x")trashPage();
   else if(k==="l"&&p[1])readingPage(p[1]);
   else if(k==="k"&&p[1])printPage(p[1]);
+  else if(k==="j"&&p[1])bookPaper(p[1]);
   else if(k==="p"&&p[1])sharePage(p[1]);
   else home();
 }
@@ -1531,8 +1575,27 @@ document.addEventListener("click",e=>{
   else if(a==="readAdd"){photoBook=rid0;pickPhoto("auto")}
   else if(a==="readSum")makeSummary(rid0,true);
   else if(a==="askSum")askSummary(rid0);
-  else if(a==="bookMenu"){const s=db.sources.find(x=>x.id===rid0),n=bookItems(rid0).length,d=`data-r="${rid0}"`;menu(s.title,[["edit","Modifier le livre","","","#/r/"+rid0],n&&["move","Ranger les annotations ailleurs",`data-a="moveBook" ${d}`],n&&["print","Imprimer ou enregistrer en PDF",'data-a="a4"'],n&&["doc","Exporter en Word",`data-a="docBook" ${d}`],written(s.sum)&&["x","Supprimer le résumé",`data-a="delSum" ${d}`,"dg"],["trash","Supprimer le livre",`data-a="delSrc" ${d}`,"dg"]])}
+  else if(a==="bookMenu"){const s=db.sources.find(x=>x.id===rid0),n=bookItems(rid0).length,d=`data-r="${rid0}"`;menu(s.title,[["edit","Modifier le livre","","","#/r/"+rid0],n&&["move","Ranger les annotations ailleurs",`data-a="moveBook" ${d}`],n&&["print","Fiche de lecture en PDF","","","#/j/"+rid0],["img","Changer la couverture",`data-a="setCover" ${d}`],n&&["doc","Exporter en Word",`data-a="docBook" ${d}`],written(s.sum)&&["x","Supprimer le résumé",`data-a="delSum" ${d}`,"dg"],["trash","Supprimer le livre",`data-a="delSrc" ${d}`,"dg"]])}
   else if(a==="moveBook")moveBook(rid0);
+  else if(a==="setCover"){
+    const s=db.sources.find(x=>x.id===rid0);if(!s)return;closeSheet();
+    const d=sheetBox("sh","Couverture",`<h2 class="ct">Couverture du livre</h2>
+<div class="duo"><button class="tile pri" data-o="cam">${ic("cam",27)}<b>Photographier la couverture</b></button><button class="tile" data-o="gal">${ic("img",27)}<b>Choisir une image</b></button></div>
+<p class="hint" style="margin-top:14px">Cadre la couverture seule, bien droite. Sans photo, celle du catalogue est affichée quand elle existe.</p>
+${s.cover&&s.cvm?`<button class="btn gh dg" data-o="rm" style="margin:8px 0 0 -10px">Retirer ma photo</button>`:""}`);
+    d.onclick=e=>{
+      if(e.target===d){closeSheet();return}const b=e.target.closest("[data-o]");if(!b)return;closeSheet();
+      if(b.dataset.o==="rm"){undoable(()=>{delete s.cover;delete s.cvm;s.u=now()},"Photo de couverture retirée.");return}
+      pickImgs(ids=>{s.cover=ids[0];s.cvm=1;s.u=now();save();redraw();toast("Couverture enregistrée.",2500)},b.dataset.o==="cam",1);
+    };
+    document.body.append(d);
+  }
+  else if(a==="pdfNow"){
+    const im=[...document.querySelectorAll("#app .fl img")].filter(i=>!i.hidden&&i.getAttribute("src")),t=document.title;toast("Préparation de la fiche…",0);
+    Promise.all(im.map(i=>i.complete?1:new Promise(ok=>{i.onload=i.onerror=ok;setTimeout(ok,6000)}))).then(()=>{
+      toast("",1);document.title=b.dataset.n||t;document.body.classList.add("flp");
+      const off=()=>{document.body.classList.remove("flp");document.title=t;removeEventListener("afterprint",off)};addEventListener("afterprint",off);print()});
+  }
   else if(a==="docBook"){const s=db.sources.find(x=>x.id===rid0);exportDocx({name:s.title,theme:byline(s),items:bookItems(rid0).map(x=>pubItem(x[0]))})}
   else if(a==="toPage"){const n=+b.dataset.p,el=[...document.querySelectorAll("a.it[data-p]")].find(x=>hasPage({page:x.dataset.p},n));if(el){el.scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash")}}
   else if(a==="verNow"){const L=locate(iid);if(L){const t=new Date(),pad=x=>String(x).padStart(2,"0");L.it.verified=t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());L.it.u=now();save();fiche(sid,iid);toast("Date de vérification mise à jour.")}}
@@ -1585,8 +1648,8 @@ if(auth)syncNow();
 setTimeout(gcImgs,8000);
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
-<script src="photo.js?v=31"></script>
-<script src="book.js?v=31"></script>
-<script src="vision.js?v=31"></script>
+<script src="photo.js?v=32"></script>
+<script src="book.js?v=32"></script>
+<script src="vision.js?v=32"></script>
 </body>
 </html>
