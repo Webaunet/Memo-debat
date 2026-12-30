@@ -213,6 +213,16 @@ summary.li{min-height:58px;font-weight:400}
 .big.l{font-size:21px;line-height:1.4;font-weight:400}
 .bigx{margin:12px 0 0;font:400 18px/1.5 var(--ser);white-space:pre-line;word-break:break-word}
 .cite{margin:0;font:italic 400 18.5px/1.48 var(--ser);white-space:pre-wrap}
+/* dessins et schémas : l'image entière sur fond blanc, jamais rognée */
+.cimg.sk{max-height:320px;object-fit:contain;object-position:center;background:#fff;border:1px solid var(--ln)}
+.gal.sk{margin:0 0 20px}.gal.sk img{background:#fff;border:1px solid var(--ln)}
+.skg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px;margin-top:16px}
+.skrow{display:flex;gap:12px;margin:6px calc(-1*var(--e)) 0;padding:0 var(--e) 6px;overflow-x:auto;scrollbar-width:none}.skrow::-webkit-scrollbar{display:none}.skrow .skt{flex:0 0 148px}
+.skt{position:relative;display:block;min-width:0;color:var(--tx)}
+.skt img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;border:1px solid var(--ln);border-radius:10px;background:#fff}
+.skt span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:8px;font:500 15.5px/1.3 var(--ser)}
+body[data-sel=it] .skt[data-k]::after{content:"";position:absolute;top:8px;right:8px;width:25px;height:25px;border:2px solid #868A94;border-radius:50%;background-color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+@media(min-width:1000px){.skg{grid-template-columns:repeat(4,minmax(0,1fr))}}
 /* citations : la phrase en italique, son auteur dessous ; sur l'accueil, un grand guillemet dans la marge */
 .it .txt.q,.big.q{font-style:italic}
 .qby{margin:6px 0 0;font-size:14.5px;line-height:1.35;color:var(--mu)}.qby::before,.qf span::before{content:"— "}.qby.b{margin-top:12px;font-size:16px}
@@ -302,7 +312,7 @@ summary.li{min-height:58px;font-weight:400}
 .tile b{display:block;font-weight:600;font-size:15.5px;line-height:1.3}
 .tile small{display:block;margin-top:3px;font-size:13px;line-height:1.35;color:var(--mu)}.tile.pri small{color:#C6D2E2}
 .tile.pri{background:var(--pr);border-color:var(--pr);color:var(--on)}.tile.pri>svg{color:var(--on)}.tile.pri:active{background:#172D4B}
-.quad{display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
+.quad{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
 .quad button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0;border-radius:12px;font-size:13px;font-weight:500;text-align:center}
 .quad button:active{background:var(--tint)}
 .quad svg{color:var(--pr)}

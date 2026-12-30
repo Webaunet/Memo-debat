@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 <div id="app"></div>
@@ -27,6 +27,7 @@ const TYPES=[
  ["cpt","Concept","#663A94","#CDB2F0"],
  ["con","Contre-argument","#A3301F","#FFAE9F"],
  ["cit","Citation","#7A2E4E","#EFA8C4"],
+ ["sch","Schéma","#0F6A68","#8FD8D2"],
  ["src","Source","#47596E","#B7C4D4"],
  ["note","Note","#5F5B52","#CFC9BB"]];
 const KINDS=["Livre","Article","Podcast","Vidéo","Site","Graphique","Autre"];
@@ -42,6 +43,7 @@ star:'<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595
 search:'<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
 mic:'<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>',
 plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',
+shp:'<path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>',
 quo:'<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>',
 user:'<path d="M17.925 20.056a6 6 0 0 0-11.851.001"/><circle cx="12" cy="11" r="4"/><circle cx="12" cy="12" r="10"/>',
 chev:'<path d="m9 18 6-6-6-6"/>',
@@ -133,6 +135,11 @@ const quoted=t=>"« "+bare(t)+" »";
 const quotes=()=>{const seen=new Set();return allSubs().flatMap(x=>x.sub.items.filter(i=>isQ(i)&&!seen.has(i.id)&&seen.add(i.id)).map(i=>[i,x.sub.id])).sort((a,b)=>String(b[0].t||"")>String(a[0].t||"")?1:-1)};
 const quoteText=it=>{const s=srcOf(it),r=[quoteBy(it),s&&s.title!==quoteBy(it)?shortT(s):"",pageLabel(it)].filter(Boolean).join(", ");return quoted(it.text)+(r?"\n— "+r:"")};
 const quoteFig=(i,h)=>`<a class="qf" style="${tc("cit")}" href="#/f/${h}/${i.id}"><p>${esc(bare(i.text))}</p>${quoteBy(i)?`<span>${esc(quoteBy(i))}</span>`:""}</a>`;
+// dessins et schémas (fiches de type « sch ») : l'image est le contenu, le texte son titre puis ce qu'il faut en retenir
+const isS=it=>it.type==="sch"&&!!(it.imgs&&it.imgs.length);
+const sketches=()=>{const seen=new Set();return allSubs().flatMap(x=>x.sub.items.filter(i=>isS(i)&&!seen.has(i.id)&&seen.add(i.id)).map(i=>[i,x.sub.id])).sort((a,b)=>String(b[0].t||"")>String(a[0].t||"")?1:-1)};
+const skTile=(i,h)=>`<a class="skt" data-k="it:${i.id}" href="#/f/${h}/${i.id}"><img data-img="${i.imgs[0]}" alt=""><span>${esc(cutW(String(i.text||"Sans titre").split("\n")[0],70))}</span></a>`;
+const GAL=it=>it.imgs&&it.imgs.length?`<div class="gal${isS(it)?" sk":""}">${it.imgs.map(i=>`<img data-img="${i}" data-a="zoom" alt="${isS(it)?"Schéma : "+esc(cut(it.text,80)):"Image de la fiche"}">`).join("")}</div>`:"";
 const srcLabel=it=>{const s=srcOf(it);return[s?s.title:"",pageLabel(it)].filter(Boolean).join(" · ")};
 const fmtDate=d=>d&&/^\d{4}-\d\d-\d\d$/.test(d)?d.split("-").reverse().join("/"):d||"";
 // une fiche vit dans un sujet (sub.items) et peut apparaître dans d'autres (it.also = [id de sujet]) sans être dupliquée
@@ -199,8 +206,8 @@ async function compress(file){
   if(!blob)throw new Error("compression impossible");
   return blob;
 }
-function pickImgs(cb){
-  const i=document.createElement("input");i.type="file";i.accept="image/*";i.multiple=true;i.style.display="none";document.body.append(i);
+function pickImgs(cb,cam){
+  const i=document.createElement("input");i.type="file";i.accept="image/*";i.multiple=!cam;if(cam)i.setAttribute("capture","environment");i.style.display="none";document.body.append(i);
   i.onchange=async()=>{
     const fs=[...i.files];i.remove();if(!fs.length)return;toast("Préparation de l’image…",0);const ids=[];
     for(const f of fs){try{const blob=await compress(f),id=uid();await idbPut({id,blob,up:0,t:Date.now()});ids.push(id)}catch(e){toast("Image illisible : "+e.message)}}
@@ -250,7 +257,7 @@ async function gcImgs(){
     for(const r of await idbAll())if(!used.has(r.id)&&Date.now()-(r.t||0)>864e5)await dropImgs([r.id]);
   }catch(e){}
 }
-const imgsHTML=(it,all)=>{const a=it.imgs||[];if(!a.length)return"";return(all?a:a.slice(0,1)).map(i=>`<img class="cimg" data-img="${i}" alt="">`).join("")+(!all&&a.length>1?`<p class="mu" style="margin-top:6px">et ${nb(a.length-1,"autre image","autres images")}</p>`:"")};
+const imgsHTML=(it,all)=>{const a=it.imgs||[];if(!a.length)return"";return(all?a:a.slice(0,1)).map(i=>`<img class="cimg${it.type==="sch"?" sk":""}" data-img="${i}" alt="">`).join("")+(!all&&a.length>1?`<p class="mu" style="margin-top:6px">et ${nb(a.length-1,"autre image","autres images")}</p>`:"")};
 const drawFI=()=>{const e=$("#fI");if(e)e.innerHTML=fImgs.map(id=>`<div class="tw"><img class="thumb" data-img="${id}" alt=""><button type="button" class="rm" data-a="rmimg" data-i="${id}" aria-label="Retirer l’image">×</button></div>`).join("")};
 
 /* ===== Export Word (.docx généré ici, sans bibliothèque) ===== */
@@ -684,6 +691,45 @@ function quotesBlock(){
   const [i,h]=L[parseInt(hash32("citation "+new Date().toLocaleDateString("fr-FR")),36)%L.length];
   return`<section aria-label="Citations"><div class="hd"><h2>Citations</h2><a class="lnk" href="#/q">${L.length>1?"Tout voir ("+L.length+")":"Ouvrir"}</a></div>${quoteFig(i,h)}</section>`;
 }
+// dessins et schémas : les derniers sur l'accueil, tous sur leur page
+function sketchBlock(){
+  const L=sketches();
+  return`<section aria-label="Dessins et schémas"><div class="hd"><h2>Dessins et schémas</h2>${L.length?`<a class="lnk" href="#/d">Tout voir (${L.length})</a>`:`<button class="lnk" data-a="addSketch">Ajouter</button>`}</div>${L.length?`<div class="skrow">${L.slice(0,8).map(x=>skTile(x[0],x[1])).join("")}</div>`:`<p class="mu" style="font-size:15px">Une carte, un croquis, un schéma photographié : l’image est gardée avec son titre.</p>`}</section>`;
+}
+let dQ="";
+function sketchPage(){
+  const L=sketches();
+  $("#app").innerHTML=`<div class="wrap">
+${tbar("#/","Accueil","","Schémas")}
+<h1 class="ser">Dessins et schémas</h1>
+${L.length?`${subRow(nb(L.length,"image"),"it")}
+${L.length>4?`<div class="srch" style="margin-top:14px">${ic("search",21)}<input id="dq" type="search" placeholder="Un mot du titre" aria-label="Chercher un schéma" value="${esc(dQ)}"></div>`:""}
+<div id="dl" class="skg"></div>
+<button class="btn" data-a="addSketch" style="margin-top:22px">${ic("plus",19)}Nouveau schéma</button>`
+:voidBox("Aucun dessin ni schéma","Photographie un schéma, une carte ou un croquis, ou choisis une image. Elle est gardée telle quelle, avec le titre que tu lui donnes.",`<button class="btn pri" data-a="addSketch">Ajouter un schéma</button>`)}
+</div>${tabs("h")}`;
+  if(!L.length)return;
+  const draw=()=>{
+    const T=sfold(dQ).split(/\s+/).filter(Boolean),r=L.filter(x=>T.every(w=>sfold(x[0].text+" "+((srcOf(x[0])||{}).title||"")+" "+(x[0].tags||[]).join(" ")).includes(w)));
+    navCtx={name:"Schémas",ids:r.map(x=>[x[1],x[0].id])};
+    $("#dl").innerHTML=r.length?r.map(x=>skTile(x[0],x[1])).join(""):'<p class="mu" role="status" style="grid-column:1/-1;padding:10px 0">Aucun schéma ne correspond.</p>';
+  };
+  if($("#dq"))$("#dq").oninput=e=>{dQ=e.target.value;draw()};else dQ="";
+  draw();
+}
+// ajouter un dessin ou un schéma : photo ou image choisie, gardée telle quelle, puis un titre
+function pickSketch(t,x){
+  closeSheet();
+  const d=sheetBox("sh","Dessin ou schéma",`<h2 class="ct">Dessin ou schéma</h2>
+<div class="duo"><button class="tile pri" data-o="cam">${ic("cam",27)}<b>Prendre en photo</b></button><button class="tile" data-o="gal">${ic("img",27)}<b>Choisir une image</b></button></div>
+<p class="hint" style="margin-top:14px">L’image est gardée telle quelle. Tu lui donnes ensuite un titre pour la retrouver.</p>`);
+  d.onclick=e=>{
+    if(e.target===d){closeSheet();return}
+    const b=e.target.closest("[data-o]");if(!b)return;const cam=b.dataset.o==="cam";closeSheet();
+    pickImgs(ids=>{draft={...(x||{}),type:"sch",imgs:ids,...(t&&t!=="auto"||x&&x.src?{}:{place:{theme:"Schémas",sub:"Divers"}})};go("#/e/"+(t||"auto")+"/new")},cam);
+  };
+  document.body.append(d);
+}
 let qAuth="",qQ="";
 function quotesPage(){
   const L=quotes(),au=new Map();L.forEach(x=>{const a=quoteBy(x[0]);if(a)au.set(a,(au.get(a)||0)+1)});
@@ -725,7 +771,7 @@ ${fresh?`<div class="hello">${OWL(92)}<h2>Tes lectures et tes arguments, toujour
 <button class="btn pri" data-a="addRead">${ic("bookp",20)}Ajouter mon premier livre</button><button class="btn" data-a="sheet" data-s="">${ic("write",20)}Écrire ou importer une fiche</button>${auth?"":`<a class="btn gh fw" href="#/c">J’ai déjà un compte</a>`}</div>`
 :`<div class="srch">${ic("search",21)}<input id="q" type="search" placeholder="Chercher une fiche" aria-label="Rechercher" enterkeyhint="search"><button class="mic" data-a="micq" aria-label="Recherche vocale">${ic("mic",21)}</button></div>
 <div id="res" class="flow"></div>
-<div id="main">${readsBlock()}${themesBlock()}${quotesBlock()}${dailyBlock()}
+<div id="main">${readsBlock()}${themesBlock()}${quotesBlock()}${sketchBlock()}${dailyBlock()}
 ${tags.length?`<div class="hd"><h2>Étiquettes</h2>${selLnk("tag")}</div><div class="chips">${tags.slice(0,14).map(t=>`<button class="chip sm" data-a="tag" data-t="${esc(t)}" data-k="tag:${esc(t)}">#${esc(t)}</button>`).join("")}</div>`:""}</div>`}
 </div>${tabs("h")}`;
   updSync();const q=$("#q");if(!q)return;
@@ -771,7 +817,7 @@ ${types.length>1||nS||nR?`<div class="chips scroll" style="margin-top:16px">${ch
 }
 let slideD=0;
 // retour vers la liste d'où l'on vient : livre, source, résultats de recherche, sinon le sujet
-function backOf(sid){const f=findSub(sid);for(const d of[1,2]){const pv=trail[cur-d];if(!pv)break;if(/^#\/f\//.test(pv.h))continue;const ps=/^#\/[lr]\//.test(pv.h)&&db.sources.find(x=>x.id===pv.h.split("/")[2]);if(ps)return[pv.h,shortT(ps)];if(pv.h==="#/q")return["#/q","Citations"];if(pv.h==="#/"&&pv.q)return["#/","Résultats"];break}return["#/t/"+sid,f?f.sub.name:"Retour"]}
+function backOf(sid){const f=findSub(sid);for(const d of[1,2]){const pv=trail[cur-d];if(!pv)break;if(/^#\/f\//.test(pv.h))continue;const ps=/^#\/[lr]\//.test(pv.h)&&db.sources.find(x=>x.id===pv.h.split("/")[2]);if(ps)return[pv.h,shortT(ps)];if(pv.h==="#/q")return["#/q","Citations"];if(pv.h==="#/d")return["#/d","Schémas"];if(pv.h==="#/"&&pv.q)return["#/","Résultats"];break}return["#/t/"+sid,f?f.sub.name:"Retour"]}
 function fiche(sid,iid){
   let f=findSub(sid),it=f&&f.sub.items.find(x=>x.id===iid);
   if(!it){const L=locate(iid);if(!L)return redir(f?"#/t/"+sid:"#/");f=L;it=L.it;sid=L.sub.id}
@@ -783,9 +829,9 @@ function fiche(sid,iid){
   $("#app").innerHTML=`<div class="wrap">
 ${tbar(bk[0],bk[1],`${many?`<span class="pos" aria-live="polite">${nv.k+1} sur ${nv.n}</span>`:""}<button class="ib" data-a="delItem" ${at} aria-label="Supprimer la fiche">${ic("trash",20)}</button>${moreBtn("ficheMenu",at)}`)}
 <article class="${sl}">
-<div class="mark" style="${tc(it.type)}"><div class="top">${badge(it.type)}${revBadge(it)}</div>${bigTxt(isQ(it)?quoted(it.text):it.text||it.url).replace('class="big"',`class="big${isQ(it)?" q":""}${String(it.text).length>260?" l":""}"`)}${isQ(it)&&quoteBy(it)?`<p class="qby b">${esc(quoteBy(it))}</p>`:""}</div>
+${isS(it)?GAL(it):""}<div class="mark" style="${tc(it.type)}"><div class="top">${badge(it.type)}${revBadge(it)}</div>${bigTxt(isQ(it)?quoted(it.text):it.text||it.url).replace('class="big"',`class="big${isQ(it)?" q":""}${String(it.text).length>260?" l":""}"`)}${isQ(it)&&quoteBy(it)?`<p class="qby b">${esc(quoteBy(it))}</p>`:""}</div>
 ${media(it.url,tsec(it.page))}${jumpBtn(it)}
-${it.imgs&&it.imgs.length?`<div class="gal">${it.imgs.map(i=>`<img data-img="${i}" data-a="zoom" alt="Image de la fiche">`).join("")}</div>`:""}
+${isS(it)?"":GAL(it)}
 ${it.cite&&it.cite!==it.text?`<div class="blk"><h2>Citation exacte</h2><p class="cite">« ${esc(it.cite)} »</p></div>`:""}
 ${s?`<a class="srcbox" href="${s.kind==="Livre"?"#/l/":"#/r/"}${s.id}">${srcThumb(s)}<span class="sp"><span class="ti">${esc(shortT(s))}</span><span class="mu">${esc([byline(s,s.kind!=="Livre"),pl].filter(Boolean).join(", "))}</span>${REL[s.rel]?`<span class="mu">${relDot(s)} Source ${REL[s.rel][0].toLowerCase()}</span>`:""}${same?`<span class="mu">${nb(same,"autre fiche","autres fiches")} de cette source</span>`:""}</span>${ic("chev",19)}</a>`:""}
 ${(pl&&!s)||it.verified||it.url?`<dl class="meta">${pl&&!s?row("Page ou minutage",esc(pl)):""}${it.verified?row("Vérifiée le",`<span${needRev(it)?' class="warn"':""}>${esc(fmtDate(it.verified))}${needRev(it)?", il y a plus de "+revMonths()+" mois":""}</span>`):""}${it.url?row("Lien",safeUrl(it.url)?`<a href="${esc(it.url)}" target="_blank" rel="noopener" style="color:var(--pr)">${esc(cut(it.url.replace(/^https?:\/\/(www\.)?/,""),40))}</a>`:esc(it.url.slice(0,40))):""}</dl>`:""}
@@ -1176,7 +1222,7 @@ ${tbar(isNew?(auto?"#/":"#/t/"+sid):"#/f/"+sid+"/"+iid,"Annuler","",isNew?"Nouve
 <div class="fld" style="margin-top:18px"><textarea id="fX" rows="6" aria-label="Texte de la fiche" placeholder="Une idée par fiche" style="padding-bottom:46px">${esc(d.text||"")}</textarea><button type="button" class="mic" data-a="dictate" aria-label="Dicter">${ic("mic",21)}</button></div>
 <div class="lbl" id="fTL">Type</div><select id="fT" hidden>${TYPES.map(x=>`<option value="${x[0]}"${x[0]===(d.type||lsGet("memoLastType")||"arg")?" selected":""}>${x[1]}</option>`).join("")}</select><div class="chips" id="fTC" role="radiogroup" aria-labelledby="fTL"></div>
 <div id="fBW" hidden><label class="lbl" for="fB">Auteur de la citation</label><input id="fB" list="fBL" value="${esc(d.by||"")}" placeholder="Qui l’a dit ou écrit" autocomplete="off"><datalist id="fBL">${[...new Set([...quotes().map(x=>x[0].by),...db.sources.map(s=>s.author)].filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(a=>`<option value="${esc(a)}">`).join("")}</datalist><p class="hint">Laisse vide pour reprendre l’auteur de la source.</p></div>
-<label class="lbl" for="fR">Source</label><select id="fR">${srcOptions(d.src||(d.type==="cit"?"":lsGet("memoLastSrcId"))||"")}</select>
+<label class="lbl" for="fR">Source</label><select id="fR">${srcOptions(d.src||(d.type==="cit"||d.type==="sch"?"":lsGet("memoLastSrcId"))||"")}</select>
 <div id="fN" class="g2" style="margin-top:10px;grid-template-columns:1.7fr 1fr" hidden><input id="fNT" placeholder="Titre de la source" aria-label="Titre de la nouvelle source"><select id="fNK" aria-label="Type de la nouvelle source">${KINDS.map(k=>`<option>${k}</option>`).join("")}</select></div>
 <button type="button" class="btn s" id="bkB" style="margin-top:10px">${ic("bookp",19)}Scanner ou chercher un livre</button>
 <label class="lbl" for="fP">Page ou minutage</label><input id="fP" value="${esc(d.page||"")}" placeholder="112, ou 23:40 pour une vidéo">
@@ -1195,7 +1241,7 @@ ${tbar(isNew?(auto?"#/":"#/t/"+sid):"#/f/"+sid+"/"+iid,"Annuler","",isNew?"Nouve
 </form></div>${tabs("h","",1)}`;
   const grab=()=>{const ns=$("#fR").value==="__new";return{type:$("#fT").value,by:$("#fB").value,text:$("#fX").value,cite:$("#fC").value,src:ns?"":$("#fR").value,page:$("#fP").value,verified:$("#fV").value,url:$("#fU").value.trim(),tags:$("#fG").value.split(",").map(x=>x.trim()).filter(Boolean),also:[...document.querySelectorAll("#fA input:checked")].map(x=>x.value),imgs:[...fImgs],place:d.place,...(ns&&$("#fNT").value?{newSrc:{...(d.newSrc||{}),title:$("#fNT").value,kind:$("#fNK").value}}:{})}};
   editOn=d.keep||isNew&&(d.text||d.url||fImgs.length)?grab:null;$("#ef").addEventListener("input",()=>{editOn=grab});
-  const qMode=()=>{const q=$("#fT").value==="cit";$("#fBW").hidden=!q;$("#fX").placeholder=q?"La phrase, mot pour mot":"Une idée par fiche";$("#app h1").textContent=(isNew?"Nouvelle ":"Modifier la ")+(q?"citation":"fiche")};
+  const qMode=()=>{const k=$("#fT").value,q=k==="cit",s=k==="sch";$("#fBW").hidden=!q;$("#fX").placeholder=q?"La phrase, mot pour mot":s?"Titre du schéma, puis ce qu’il faut en retenir":"Une idée par fiche";$("#app h1").textContent=s?(isNew?"Nouveau schéma":"Modifier le schéma"):(isNew?"Nouvelle ":"Modifier la ")+(q?"citation":"fiche")};
   typeChips();qMode();$("#fTC").onclick=e=>{const b=e.target.closest("[data-y]");if(b){$("#fT").value=b.dataset.y;typeChips();qMode();editOn=grab}};
   const planInfo=()=>({text:$("#fX").value,cite:$("#fC").value,tags:$("#fG").value.split(",").map(x=>x.trim()).filter(Boolean),src:$("#fR").value==="__new"?"":$("#fR").value,hint:d.place});
   const hint=()=>{const hs=$("#fS");if(!hs||!$("#fSH"))return;$("#fSH").textContent=hs.value==="__auto"?"Sera classée dans : "+planPlace(planInfo()).label:""};
@@ -1211,6 +1257,7 @@ ${tbar(isNew?(auto?"#/":"#/t/"+sid):"#/f/"+sid+"/"+iid,"Annuler","",isNew?"Nouve
   $("#ef").onsubmit=ev=>{
     ev.preventDefault();
     const text=$("#fX").value.trim(),url=$("#fU").value.trim();
+    if($("#fT").value==="sch"){if(!fImgs.length){toast("Ajoute l’image du schéma : bouton « Ajouter une image ».");return}if(!text){toast("Donne un titre au schéma.");$("#fX").focus();return}}
     if(!text&&!url){toast("Écris un texte ou colle un lien.");return}
     let src=$("#fR").value;
     if(src==="__new"){const t=$("#fNT").value.trim();const ns={...(d.newSrc||window.rereadNS||{}),...(metaNS||{})};src=t?newSource({title:t,kind:$("#fNK").value,url:ns.url||"",author:ns.author||"",year:ns.year||"",note:ns.note||"",cat:ns.cat||""}):""}
@@ -1225,8 +1272,8 @@ ${tbar(isNew?(auto?"#/":"#/t/"+sid):"#/f/"+sid+"/"+iid,"Annuler","",isNew?"Nouve
     if(isNew)tf.sub.items.unshift(newItem(vals));
     else{Object.assign(it,vals);if(to!==sid){f.sub.items=f.sub.items.filter(x=>x!==it);tf.sub.items.unshift(it)}}
     dropImgs(removed);
-    if(vals.type!=="cit")lsSet("memoLastType",vals.type);if(src)lsSet("memoLastSrcId",src);lsSet("memoLastSub",to);
-    save();editOn=null;leave(isNew?(trail[cur-1]&&trail[cur-1].h==="#/q"?"#/q":d.src&&trail[cur-1]&&trail[cur-1].h==="#/l/"+src?"#/l/"+src:"#/t/"+to):"#/f/"+to+"/"+it.id,isNew);
+    if(vals.type!=="cit"&&vals.type!=="sch")lsSet("memoLastType",vals.type);if(src)lsSet("memoLastSrcId",src);lsSet("memoLastSub",to);
+    save();editOn=null;leave(isNew?(trail[cur-1]&&(trail[cur-1].h==="#/q"||trail[cur-1].h==="#/d")?trail[cur-1].h:d.src&&trail[cur-1]&&trail[cur-1].h==="#/l/"+src?"#/l/"+src:"#/t/"+to):"#/f/"+to+"/"+it.id,isNew);
     if(placed)toast("Classée dans : "+placed,4000);
   };
   let metaNS=null,metaU="",srcTouched=!isNew&&!!d.src;$("#fR").addEventListener("change",()=>{srcTouched=true});
@@ -1333,7 +1380,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="li" href="#/x">${ic("trash",21)}<span class="sp"><b>Corbeille</b><small>Fiches supprimées, gardées 30 jours</small></span><span class="val">${(db.trash||[]).length}</span></a>
 <button class="li" data-a="export">${ic("dl",21)}<span class="sp"><b>Exporter une sauvegarde</b><small>Un fichier de secours avec toutes tes fiches</small></span></button>
 <button class="li" data-a="import">${ic("ul",21)}<span class="sp"><b>Importer une sauvegarde</b><small>Remplace les fiches de cet appareil</small></span></button></div><input id="file" type="file" accept=".json" hidden>
-<p class="fine">Philomathie, mise à jour 29 (30/12)</p></div></div>${tabs("c")}`;
+<p class="fine">Philomathie, mise à jour 30 (30/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1363,7 +1410,7 @@ function openSheet(sid){
   const cur=sid&&findSub(sid)?sid:"auto",m=location.hash.match(/^#\/l\/(.+)$/),bk=m&&db.sources.find(s=>s.id===m[1]); // depuis la fiche d'un livre : les ajouts vont à ce livre
   const d=sheetBox("sh","Ajouter",`<h2 class="ct">${bk?`Ajouter à « ${esc(cut(shortT(bk),40))} »`:"Ajouter"}</h2>
 <div class="duo"><button class="tile pri" data-o="photo">${ic("cam",27)}<b>Pages annotées au crayon</b></button>${bk?`<button class="tile" data-o="write">${ic("write",27)}<b>Une note sur ce livre</b></button>`:`<button class="tile" data-o="read">${ic("bookp",27)}<b>Un livre à annoter</b></button>`}</div>
-<div class="quad"><button data-o="${bk?"read":"write"}" aria-label="${bk?"Ajouter un autre livre":"Écrire une fiche"}">${ic(bk?"bookp":"write",24)}${bk?"Livre":"Écrire"}</button><button data-o="dict" aria-label="Dicter une fiche">${ic("mic",24)}Dicter</button><button data-o="paste" aria-label="Coller un texte ou un lien">${ic("paste",24)}Coller</button><button data-o="img" aria-label="Image ou graphique">${ic("chart",24)}Image</button><button data-o="quote" aria-label="Ajouter une citation">${ic("quo",24)}Citation</button></div>
+<div class="quad"><button data-o="${bk?"read":"write"}" aria-label="${bk?"Ajouter un autre livre":"Écrire une fiche"}">${ic(bk?"bookp":"write",24)}${bk?"Livre":"Écrire"}</button><button data-o="dict" aria-label="Dicter une fiche">${ic("mic",24)}Dicter</button><button data-o="paste" aria-label="Coller un texte ou un lien">${ic("paste",24)}Coller</button><button data-o="img" aria-label="Image ou graphique">${ic("chart",24)}Image</button><button data-o="quote" aria-label="Ajouter une citation">${ic("quo",24)}Citation</button><button data-o="sketch" aria-label="Ajouter un dessin ou un schéma">${ic("shp",24)}Schéma</button></div>
 ${placeSel("shT",cur)}`);
   d.onclick=async e=>{
     if(e.target===d){closeSheet();return}
@@ -1374,6 +1421,7 @@ ${placeSel("shT",cur)}`);
     else if(o==="img")imageFlow(t);
     else if(o==="write"){if(bk)draft=x;go("#/e/"+t+"/new")}
     else if(o==="dict"){draft={...x,dict:true};go("#/e/"+t+"/new")}
+    else if(o==="sketch")pickSketch(t,x);
     else if(o==="quote"){draft={...x,type:"cit",...(bk||t!=="auto"?{}:{place:{theme:"Citations",sub:"Diverses"}})};go("#/e/"+t+"/new")}
     else if(o==="paste"){
       let c="";try{c=(await navigator.clipboard.readText()).trim()}catch(x){toast("Autorise l’accès au presse-papiers, ou colle dans le champ.")}
@@ -1406,6 +1454,7 @@ function route(){
   else if(k==="e"&&p[2])editPage(p[1],p[2]);
   else if(k==="s")sourcesPage();
   else if(k==="q")quotesPage();
+  else if(k==="d")sketchPage();
   else if(k==="r"&&p[1])sourcePage(p[1]);
   else if(k==="a")p[1]?cheat(p[1]):debatePicker();
   else if(k==="c")accountPage();
@@ -1477,6 +1526,7 @@ document.addEventListener("click",e=>{
   else if(a==="unlink"){const L=locate(iid),o=locate(tid);if(L)L.it.links=(L.it.links||[]).filter(x=>x!==tid);if(o)o.it.links=(o.it.links||[]).filter(x=>x!==iid);if(L)L.it.u=now();if(o)o.it.u=now();save();fiche(sid,iid)}
   else if(a==="hist")histSheet(sid,iid);
   else if(a==="addRead")pickBook(id=>go("#/l/"+id));
+  else if(a==="addSketch")pickSketch("auto");
   else if(a==="addQuote"){draft={type:"cit",place:{theme:"Citations",sub:"Diverses"}};go("#/e/auto/new")}
   else if(a==="readAdd"){photoBook=rid0;pickPhoto("auto")}
   else if(a==="readSum")makeSummary(rid0,true);
@@ -1535,8 +1585,8 @@ if(auth)syncNow();
 setTimeout(gcImgs,8000);
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
-<script src="photo.js?v=29"></script>
-<script src="book.js?v=29"></script>
-<script src="vision.js?v=29"></script>
+<script src="photo.js?v=30"></script>
+<script src="book.js?v=30"></script>
+<script src="vision.js?v=30"></script>
 </body>
 </html>
