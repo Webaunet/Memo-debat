@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
 <div id="app"></div>
@@ -239,16 +239,20 @@ async function imgUrl(id){
   if(!r)return null;
   const u=URL.createObjectURL(r.blob);urlCache.set(id,u);return u;
 }
-/* Vraie couverture d'un livre : la photo choisie par l'utilisateur ; sinon celle du catalogue (BnF d'après la notice, Open Library d'après l'ISBN) ;
+/* Vraie couverture d'un livre : la photo choisie par l'utilisateur ; sinon celle d'un catalogue (BnF d'après la notice, Open Library puis le libraire en ligne d'après l'ISBN) ;
    sinon la photo prise pour reconnaître le livre ; à défaut, la couverture dessinée reste. Le résultat du catalogue est retenu une semaine. */
 const cvMemo=(()=>{try{return JSON.parse(lsGet("memoCovers")||"{}")||{}}catch(e){return{}}})();
-const coverUrls=s=>{const a=[],m=/ark:\/12148\/cb\w+/.exec(s.url||"");if(m)a.push("https://catalogue.bnf.fr/couverture?&appName=NE&idArk="+m[0]+"&couverture=1");if(s.isbn)a.push("https://covers.openlibrary.org/b/isbn/"+s.isbn+"-L.jpg?default=false");return a};
+const coverUrls=s=>{const a=[],m=/ark:\/12148\/cb\w+/.exec(s.url||"");if(m)a.push("https://catalogue.bnf.fr/couverture?&appName=NE&idArk="+m[0]+"&couverture=1");if(s.isbn)a.push("https://covers.openlibrary.org/b/isbn/"+s.isbn+"-L.jpg?default=false");
+  // image du libraire en ligne, par ISBN à 10 chiffres (un point d'un pixel quand il n'a rien : écarté par la taille)
+  const i=String(s.isbn||"").replace(/[^0-9X]/gi,""),c=i.length===13&&i.startsWith("978")?i.slice(3,12):i.length===10?i.slice(0,9):"";
+  if(c){let t=0;for(let k=0;k<9;k++)t+=(+c[k])*(10-k);const v=(11-t%11)%11;a.push("https://m.media-amazon.com/images/P/"+c+(v===10?"X":v)+".01._SCLZZZZZZZ_.jpg")}
+  return a};
 async function coverLoad(im){
   const s=db.sources.find(x=>x.id===im.dataset.cv);if(!s)return;
   const show=u=>new Promise(ok=>{im.onload=()=>ok(im.naturalWidth>40);im.onerror=()=>ok(false);im.src=u}),done=()=>{im.hidden=false;im.onload=im.onerror=null;return true};
   const mine=async()=>{if(!s.cover)return false;const u=await imgUrl(s.cover);return!!u&&await show(u)};
   if(s.cvm&&await mine())return done();
-  const k=s.id+"|"+(s.isbn||"")+"|"+(s.url||""),c=cvMemo[k],memo=u=>{cvMemo[k]={u,t:Date.now()};lsSet("memoCovers",JSON.stringify(cvMemo))};
+  const k="2|"+s.id+"|"+(s.isbn||"")+"|"+(s.url||""),c=cvMemo[k],memo=u=>{cvMemo[k]={u,t:Date.now()};lsSet("memoCovers",JSON.stringify(cvMemo))};
   if(c&&c.u){if(await show(c.u))return done()}
   else if((!c||Date.now()-c.t>6048e5)&&navigator.onLine!==false){
     let got="";for(const u of coverUrls(s))if(await show(u)){got=u;break}
@@ -1011,8 +1015,8 @@ function sumBlock(id,s,items){
   const sm=written(s.sum)?s.sum:null,stale=sm&&sm.h!==sumHash(items),key=typeof gKey==="function"&&gKey();
   if(!items.length)return"";
   if(sumBusy.has(id))return'<div class="note" role="status"><div class="sp">Résumé en cours de rédaction…<div class="load" style="margin-top:10px"></div></div></div>';
-  const by=key?"":" avec ChatGPT",act=(pri,l)=>`<button class="btn noprint${pri?" pri":" s"}" data-a="${key?"readSum":"askSum"}" data-r="${id}" style="margin-top:14px">${ic(key?"write":"ext",18)}${l}${by}</button>`;
-  if(!sm)return`<div class="hd"><h2>L’essentiel</h2></div><p class="mu" style="font-size:15px">${key?"Gemini rédige un résumé à partir de tes annotations.":"ChatGPT rédige un résumé à partir de tes annotations : tu les colles chez lui, puis tu rapportes sa réponse ici."}</p>${act(1,"Résumer")}
+  const by="",act=(pri,l)=>`<button class="btn noprint${pri?" pri":" s"}" data-a="${key?"readSum":"askSum"}" data-r="${id}" style="margin-top:14px">${ic(key?"write":"ext",18)}${l}${by}</button>`;
+  if(!sm)return`<div class="hd"><h2>L’essentiel</h2></div><p class="mu" style="font-size:15px">L’essentiel du livre en quelques paragraphes, rédigé à partir de tes annotations.</p>${act(1,"Résumer")}
 <details class="more noprint"><summary>Passages clés, sans résumé</summary><div class="body">${localSummary(items).pts.map(p=>`<p>${esc(p)}</p>`).join("")}</div></details>`;
   const L=[],old=sm.these===true; // ancien format : la thèse était la première idée
   if(sm.these&&!old)L.push(`<p class="these"><span class="hi">${esc(sm.these)}</span></p>`);
@@ -1022,7 +1026,7 @@ function sumBlock(id,s,items){
   const who=({gemini:"Gemini",claude:"Claude",colle:"ChatGPT"})[sm.by]||"une IA";
   return`<div class="hd"><h2>L’essentiel</h2></div>${L.join("")}
 ${stale?`<div class="note noprint">${ic("sync",20)}<div class="sp">Tes annotations ont changé depuis ce résumé.<br>${act(0,"Mettre à jour")}</div></div>`
-:`<p class="fine" style="margin-top:16px">Résumé rédigé par ${who} à partir de ${nb(sm.n,"annotation")}. <button class="pgr noprint" data-a="${key?"readSum":"askSum"}" data-r="${id}" style="font-size:13.5px">Refaire${by}</button></p>`}`;
+:`<p class="fine" style="margin-top:16px">Résumé de ${nb(sm.n,"annotation")}. <button class="pgr noprint" data-a="${key?"readSum":"askSum"}" data-r="${id}" style="font-size:13.5px">Refaire${by}</button></p>`}`;
 }
 function readingPage(id){
   const s=db.sources.find(x=>x.id===id);if(!s)return redir("#/s");
@@ -1048,22 +1052,21 @@ ${items.length?`<div class="hd"><h2>Mes annotations</h2>${selLnk("it")}</div><p 
 function bookPaper(id){
   const s=db.sources.find(x=>x.id===id);if(!s)return redir("#/s");
   const items=bookItems(id),P=items.flatMap(x=>String(x[0].page||"").match(/\d+/g)||[]).map(Number),p0=Math.min(...P),p1=Math.max(...P),[t,sub]=splitT(s.title);
-  const sm=written(s.sum)?s.sum:null,old=sm&&sm.these===true,who=sm?({gemini:"Gemini",claude:"Claude",colle:"ChatGPT"})[sm.by]||"une IA":"";
+  const sm=written(s.sum)?s.sum:null,old=sm&&sm.these===true;
   const day=new Date().toLocaleDateString("fr-FR",{dateStyle:"long"}),name="Fiche de lecture - "+cut(t,60);
-  const row=([i])=>{const pg=pageLabel(i),sk=isS(i),q=isQ(i),ty=typeOf(i.type);
-    return`<div class="flr${i.star?" st":""}"><div class="flp1">${esc(pg)}</div><div class="flb">${sk?`<figure>${i.imgs.map(x=>`<img data-img="${x}" alt="">`).join("")}<figcaption>${esc(i.text||"")}</figcaption></figure>`
-      :`<p class="${q?"q":""}">${esc(q?quoted(i.text):i.text||i.url||"")}</p>${q&&i.by?`<p class="by">${esc(i.by)}</p>`:""}`}${i.type==="note"?'<p class="ty">Note personnelle</p>':i.type==="con"?'<p class="ty">Contre-argument</p>':""}</div></div>`};
+  const row=([i])=>{const pg=pageLabel(i),sk=isS(i),q=isQ(i);
+    return`<div class="flr${i.star?" st":""}${sk?" fg":""}">${pg?`<span class="flp1">${esc(pg)}</span>`:""}${sk?`<figure>${i.imgs.map(x=>`<img data-img="${x}" alt="">`).join("")}<figcaption>${esc(i.text||"")}</figcaption></figure>`
+      :`<p class="${q?"q":i.type==="note"?"nt":""}">${i.type==="note"?"<i>Note. </i>":i.type==="con"?"<i>Objection. </i>":""}${esc(q?quoted(i.text):i.text||i.url||"")}</p>${q&&i.by?`<p class="by">${esc(i.by)}</p>`:""}`}</div>`};
   $("#app").innerHTML=`<div class="wrap">${tbar("#/l/"+id,t,"","Fiche de lecture")}
 <div class="card noprint" style="margin-bottom:22px"><p class="mu">Voici la fiche telle qu’elle sera enregistrée. Dans la fenêtre qui s’ouvre, choisis « Enregistrer au format PDF » comme imprimante.</p><button class="btn pri" data-a="pdfNow" data-n="${esc(name)}">${ic("print",19)}Enregistrer en PDF</button></div>
-<article class="fl">
-<header class="flh">${bookCover(s,"lg")}<div class="sp"><p class="fk">Fiche de lecture</p><h1 class="ser">${esc(t)}</h1>${sub?`<p class="st">${esc(sub)}</p>`:""}<p class="fa">${esc(byline(s))}</p>
-<p class="fm">${nb(items.length,"annotation")}${P.length?`, p. ${p0}${p1>p0?" à "+p1:""}`:""}<br>${esc(day)}</p></div></header>
-${sm?`<section><h2>L’essentiel</h2>${sm.these&&!old?`<p class="these"><span class="hi">${esc(sm.these)}</span></p>`:""}
-${sm.txt?sm.txt.split(/\n+/).filter(Boolean).map(p=>`<p class="fp">${esc(p)}</p>`).join(""):""}
-${sm.pts&&sm.pts.length?`${sm.txt?"<h3>Idées clés</h3>":""}<ul class="fi">${sm.pts.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>`:""}
-<p class="fn">Résumé rédigé par ${who} à partir de ${nb(sm.n||items.length,"annotation")}.</p></section>`:""}
-${items.length?`<section><h2>${sm?"Mes annotations":"Annotations"}</h2>${items.map(row).join("")}</section>`:'<p class="mu">Aucune annotation pour ce livre.</p>'}
-<footer class="ff">${OWL(16)}<span>Philomathie</span></footer>
+<article class="fl" lang="fr">
+<header class="flh">${bookCover(s,"lg")}<p class="fk">Fiche de lecture</p><h1 class="ser">${esc(t)}</h1>${sub?`<p class="st">${esc(sub)}</p>`:""}${s.author?`<p class="fa">${esc(s.author)}</p>`:""}
+<p class="fm">${[s.year?"Édition de "+esc(s.year):"",items.length?nb(items.length,"passage retenu","passages retenus")+(P.length?`, ${p1>p0?"pages "+p0+" à "+p1:"page "+p0}`:""):""].filter(Boolean).join(" · ")}</p></header>
+${sm?`<section class="fe"><h2><span>L’essentiel</span></h2>${sm.these&&!old?`<p class="these"><span class="hi">${esc(sm.these)}</span></p>`:""}
+${sm.txt?`<div class="ft">${sm.txt.split(/\n+/).filter(Boolean).map(p=>`<p>${esc(p)}</p>`).join("")}</div>`:""}
+${sm.pts&&sm.pts.length?`${sm.txt?"<h3>Idées clés</h3>":""}<ul class="fi">${sm.pts.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>`:""}</section>`:""}
+${items.length?`<section class="fq"><h2><span>Passages retenus</span></h2>${items.map(row).join("")}</section>`:'<p class="mu">Aucune annotation pour ce livre.</p>'}
+<footer class="ff">${OWL(18)}<span>Fiche composée le ${esc(day)}</span></footer>
 </article></div>`;
   hydrate();
 }
@@ -1423,7 +1426,7 @@ ${typeof gemCard==="function"?gemCard():""}
 <a class="li" href="#/x">${ic("trash",21)}<span class="sp"><b>Corbeille</b><small>Fiches supprimées, gardées 30 jours</small></span><span class="val">${(db.trash||[]).length}</span></a>
 <button class="li" data-a="export">${ic("dl",21)}<span class="sp"><b>Exporter une sauvegarde</b><small>Un fichier de secours avec toutes tes fiches</small></span></button>
 <button class="li" data-a="import">${ic("ul",21)}<span class="sp"><b>Importer une sauvegarde</b><small>Remplace les fiches de cet appareil</small></span></button></div><input id="file" type="file" accept=".json" hidden>
-<p class="fine">Philomathie, mise à jour 32 (30/12)</p></div></div>${tabs("c")}`;
+<p class="fine">Philomathie, mise à jour 33 (30/12)</p></div></div>${tabs("c")}`;
   updSync();if(typeof gemBind==="function")gemBind();
   $("#revM").onchange=e=>{lsSet("memo_rev",e.target.value);toast("Délai enregistré : "+e.target.value+" mois.")};
   const lf=$("#lf");
@@ -1648,8 +1651,8 @@ if(auth)syncNow();
 setTimeout(gcImgs,8000);
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script>
-<script src="photo.js?v=32"></script>
-<script src="book.js?v=32"></script>
-<script src="vision.js?v=32"></script>
+<script src="photo.js?v=33"></script>
+<script src="book.js?v=33"></script>
+<script src="vision.js?v=33"></script>
 </body>
 </html>

@@ -437,39 +437,58 @@ body[data-sel=org] .toc::after{align-self:center}
 /* ----- impression ----- */
 @page{margin:16mm 15mm}
 @page a6{size:105mm 148mm;margin:9mm}
-/* fiche de lecture à enregistrer en PDF */
-.fl{color:#1A2230}
-.flh{display:flex;gap:22px;align-items:flex-end;padding-bottom:20px;border-bottom:1px solid var(--ln2)}
-.flh .cv{width:118px}.flh .sp{min-width:0}
-.fl .fk{margin:0 0 6px;font:600 13px/1.2 var(--san);color:var(--pr)}
-.flh h1.ser{margin:0;font-size:29px;line-height:1.12}.flh .st{margin:6px 0 0;font:italic 400 17px/1.3 var(--ser)}
-.fl .fa{margin:10px 0 0;font:500 15px/1.3 var(--san)}.fl .fm{margin:8px 0 0;font-size:13.5px;line-height:1.45;color:var(--mu)}
-.fl section{margin-top:26px}
-.fl h2{margin:0 0 12px;font:600 21px/1.2 var(--ser)}.fl h3{margin:18px 0 8px;font:600 15px/1.2 var(--san)}
-.fl .these{margin:0 0 14px;font:500 19px/1.4 var(--ser)}
-.fl .fp{margin:0 0 10px;font:400 16.5px/1.55 var(--ser);text-align:left}
-.fl .fi{margin:0;padding-left:20px}.fl .fi li{margin:0 0 7px;font:400 16px/1.5 var(--ser)}
-.fl .fn{margin:14px 0 0;font-size:12.5px;color:var(--mu)}
-.flr{display:grid;grid-template-columns:64px minmax(0,1fr);gap:0 12px;padding:11px 0;border-top:1px solid var(--ln);break-inside:avoid}
-.flr .flp1{padding-top:3px;font:500 12.5px/1.3 var(--san);color:var(--mu);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.flr.st .flb{padding-left:9px;border-left:3px solid var(--hl)}
-.flb p{margin:0;font:400 16.5px/1.5 var(--ser);white-space:pre-wrap;overflow-wrap:anywhere}.flb p.q{font-style:italic}
-.flb .by{margin-top:4px;font:400 13.5px/1.3 var(--san);color:var(--mu)}.flb .by::before{content:"— "}
-.flb .ty{margin-top:5px;font:500 12px/1.2 var(--san);color:var(--mu)}
-.flb figure{margin:2px 0}.flb figure img{display:block;max-width:100%;max-height:300px;border:1px solid var(--ln);border-radius:6px;background:#fff}
-.flb figcaption{margin-top:7px;font:500 15px/1.35 var(--ser);white-space:pre-wrap}
-.fl .ff{display:flex;align-items:center;gap:7px;margin-top:28px;padding-top:12px;border-top:1px solid var(--ln2);font:500 12px/1 var(--san);color:var(--mu)}
-@page{margin:16mm 15mm 16mm}
+/* fiche de lecture à enregistrer en PDF : une page de livre. Colonne étroite, texte justifié, numéros de page en marge,
+   lettrine au début du résumé ; le jaune reste la marque du lecteur (thèse, fiches de l'antisèche). */
+.fl{--m:50px;padding-left:var(--m);color:#1A2230;font-family:var(--ser);hyphens:auto;-webkit-hyphens:auto}
+.flh{padding:6px 0 4px;text-align:center}
+.flh .cv{width:132px;margin:0 auto 22px}
+.fl .fk{margin:0 0 8px;font:italic 400 15.5px/1.2 var(--ser);color:var(--mu)}
+.flh h1.ser{margin:0;font-size:32px;line-height:1.1;letter-spacing:-.012em;text-wrap:balance}
+.flh .st{margin:8px 0 0;font:italic 400 18.5px/1.3 var(--ser);text-wrap:balance}
+.fl .fa{margin:14px 0 0;font:500 17px/1.3 var(--ser);font-variant-caps:small-caps;letter-spacing:.05em}
+.fl .fm{margin:8px 0 0;font:italic 400 14.5px/1.4 var(--ser);color:var(--mu)}
+.fl section{margin-top:34px}
+.fl h2{display:flex;align-items:center;gap:14px;margin:0 0 18px;font:italic 500 21px/1.2 var(--ser);break-after:avoid}
+.fl h2::before,.fl h2::after{content:"";flex:1;height:1px;background:var(--ln2)}
+.fl h3{margin:22px 0 8px;font:500 16px/1.2 var(--ser);font-variant-caps:small-caps;letter-spacing:.05em;break-after:avoid}
+.fl .these{margin:0 0 18px;font:500 20px/1.42 var(--ser);text-wrap:pretty}
+.fl .ft p{margin:0;font:400 17.5px/1.58 var(--ser);text-align:justify}
+.fl .ft p+p{text-indent:1.4em}
+.fl .ft p:first-child::first-letter{float:left;margin:.06em .09em 0 0;font:500 3.35em/.8 var(--ser);color:var(--pr)}
+.fl .fi{margin:0;padding:0;list-style:none}
+.fl .fi li{position:relative;margin:0 0 7px;padding-left:1.3em;font:400 17px/1.5 var(--ser);break-inside:avoid}
+.fl .fi li::before{content:"–";position:absolute;left:0;color:var(--mu)}
+.flr{position:relative;margin:0 0 15px;break-inside:avoid}
+.flr .flp1{position:absolute;top:.28em;left:calc(-1*var(--m));width:calc(var(--m) - 12px);font:italic 400 13.5px/1.3 var(--ser);color:var(--mu);text-align:right;white-space:nowrap;font-variant-numeric:oldstyle-nums}
+.flr p{margin:0;font:400 17px/1.55 var(--ser);text-align:justify;white-space:pre-wrap;overflow-wrap:anywhere}
+.flr p.q{font-style:italic}.flr p.nt{color:#3F4653}.flr p i{font-style:italic;color:var(--mu)}
+.flr.st p,.flr.st figure{padding-left:11px;border-left:3px solid var(--hl)}
+.flr .by{margin-top:3px;font:400 14.5px/1.3 var(--ser);font-variant-caps:small-caps;letter-spacing:.04em;color:var(--mu);text-align:right}
+.flr figure{margin:6px 0 4px;text-align:center}
+.flr figure img{display:inline-block;max-width:100%;max-height:320px;border:1px solid var(--ln);border-radius:4px;background:#fff}
+.flr figcaption{margin-top:8px;font:italic 400 15px/1.35 var(--ser);white-space:pre-wrap}
+.fl .ff{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:38px;padding-top:16px;font:italic 400 13.5px/1 var(--ser);color:var(--mu)}
+.fl .ff .owl{color:var(--pr)}
+@page fiche{size:A4;margin:22mm 27mm 22mm 27mm;@bottom-center{content:counter(page);font-family:Newsreader,Georgia,serif;font-size:9.5pt;color:#777}}
 @media print{
   body.flp .wrap{padding:0}
-  body.flp .flh .cv{width:34mm;box-shadow:none;border:.3pt solid #999}
-  body.flp .flh h1.ser{font-size:23pt}.flp .flh .st{font-size:12.5pt}
-  body.flp .fl h2{font-size:15pt;break-after:avoid}body.flp .fl h3{break-after:avoid}
-  body.flp .fl .these{font-size:13pt}
-  body.flp .fl .fp,body.flp .fl .fi li,body.flp .flb p{font-size:11pt;line-height:1.5}
-  body.flp .flb figcaption{font-size:10.5pt}body.flp .flb figure img{max-height:75mm}
-  body.flp .flr{grid-template-columns:17mm minmax(0,1fr);padding:2.6mm 0}
-  body.flp .fl .fp,body.flp .fl .fi li{orphans:3;widows:3}
+  body.flp .fl{page:fiche;--m:15mm}
+  body.flp .flh{padding-top:4mm}
+  body.flp .flh .cv{width:40mm;margin-bottom:8mm;box-shadow:0 .4mm 1.6mm rgba(0,0,0,.28)}
+  body.flp .fl .fk{font-size:11.5pt}
+  body.flp .flh h1.ser{font-size:27pt}body.flp .flh .st{font-size:14pt}
+  body.flp .fl .fa{font-size:13pt}body.flp .fl .fm{font-size:10.5pt}
+  body.flp .fl section{margin-top:11mm}
+  body.flp .fl h2{font-size:15.5pt;margin-bottom:6mm}body.flp .fl h3{font-size:11.5pt}
+  body.flp .fl .these{font-size:14pt;margin-bottom:5.5mm}
+  body.flp .fl .ft p{font-size:12pt;line-height:1.55;orphans:3;widows:3}
+  body.flp .fl .fi li{font-size:11.5pt;margin-bottom:2mm}
+  body.flp .flr{margin-bottom:4.4mm}
+  body.flp .flr p{font-size:11.5pt;line-height:1.52;orphans:3;widows:3}
+  body.flp .flr .flp1{font-size:9.5pt;width:calc(var(--m) - 3.5mm)}
+  body.flp .flr .by{font-size:10pt}
+  body.flp .flr figure img{max-height:80mm}body.flp .flr figcaption{font-size:10.5pt}
+  body.flp .fl .ff{font-size:9.5pt;margin-top:12mm}
   body.flp .tbar{display:none!important}
   :root{--bg:#fff;--e:22px}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
